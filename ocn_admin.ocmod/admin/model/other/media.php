@@ -23,7 +23,7 @@ class Media extends \Opencart\System\Engine\Model {
 	];
 
 	/** The caller resolves and authorises the destination directory, including its trailing slash. */
-	public function upload(string $directory, array $file, bool $translit, bool $webp): string {
+	public function upload(string $directory, array $file, bool $translit, bool $webp, string $separator = '-'): string {
 		// OpenCart's Request::clean converts integer upload error codes to strings.
 		$error = $file['error'] ?? null;
 		if (in_array($error, [UPLOAD_ERR_INI_SIZE, UPLOAD_ERR_FORM_SIZE, '1', '2'], true)) {
@@ -52,7 +52,7 @@ class Media extends \Opencart\System\Engine\Model {
 		}
 
 		$convert = $webp && in_array($extension, ['jpg', 'jpeg', 'png'], true);
-		$name = $this->name(substr($raw, 0, $dot), $translit, false) . '.' . ($convert ? 'webp' : $extension);
+		$name = $this->name(substr($raw, 0, $dot), $translit, false, $separator) . '.' . ($convert ? 'webp' : $extension);
 		if (strlen($name) > 255) {
 			throw new RuntimeException('error_filename');
 		}
@@ -133,8 +133,8 @@ class Media extends \Opencart\System\Engine\Model {
 		return $name;
 	}
 
-	public function folder(string $directory, string $name, bool $translit): string {
-		$name = $this->name(html_entity_decode($name, ENT_QUOTES, 'UTF-8'), $translit, true);
+	public function folder(string $directory, string $name, bool $translit, string $separator = '-'): string {
+		$name = $this->name($name, $translit, true, $separator);
 		$path = $directory . $name;
 		if (!@mkdir($path, 0755)) {
 			throw new RuntimeException(file_exists($path) || is_link($path) ? 'error_exists' : 'error_write');
@@ -150,18 +150,34 @@ class Media extends \Opencart\System\Engine\Model {
 		return $name;
 	}
 
-	private function name(string $name, bool $translit, bool $folder): string {
+	public function renamed(string $name, string $extension, bool $translit, string $separator): string {
+		$dot = strrpos($name, '.');
+		if (!$dot || strcasecmp(substr($name, $dot + 1), $extension) !== 0) {
+			throw new RuntimeException('error_filename');
+		}
+		$result = $this->name(substr($name, 0, $dot), $translit, false, $separator) . '.' . $extension;
+		if (strlen($result) > 255) {
+			throw new RuntimeException('error_filename');
+		}
+		return $result;
+	}
+
+	private function name(string $name, bool $translit, bool $folder, string $separator): string {
 		$error = $folder ? 'error_folder' : 'error_filename';
+		if (!in_array($separator, ['-', '_'], true)) {
+			throw new RuntimeException($error);
+		}
+		$name = preg_replace('/\p{Zs}+/u', ' ', $name) ?? '';
 		$name = trim($name, ' ');
 		if (!preg_match('~^[\p{L}\p{N}_() -][\p{L}\p{N}_(). -]*$~uD', $name) || str_contains($name, '..')) {
 			throw new RuntimeException($error);
 		}
 
 		// Keep a single extension even on servers which interpret multiple suffixes.
-		$name = str_replace('.', '-', $name);
+		$name = preg_replace('/[. ]+/', $separator, $name);
 		if ($translit) {
 			$name = strtr(mb_strtolower($name, 'UTF-8'), self::TRANSLIT);
-			$name = trim(preg_replace('~[^a-z0-9_]+~', '-', $name), '-');
+			$name = trim(preg_replace('~[^a-z0-9_-]+~', $separator, $name), '-_');
 		}
 
 		if (!preg_match('~[\p{L}\p{N}]~u', $name) || strlen($name) > 255 || preg_match('~^(con|prn|aux|nul|com[1-9]|lpt[1-9])$~iD', $name)

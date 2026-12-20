@@ -30,6 +30,13 @@
             <label for="input-{{ key }}" class="form-check-label fw-semibold">{{ _context['entry_' ~ key] }}</label>
           </div>
           <div id="help-{{ key }}" class="form-text mb-4">{{ _context['help_' ~ key] }}</div>
+          {% if key == 'translit' %}
+            <label for="input-separator" class="form-label fw-semibold">{{ entry_separator }}</label>
+            <select class="form-select w-auto mb-4" name="separator" id="input-separator">
+              <option value="-">{{ text_hyphen }}</option>
+              <option value="_"{% if separator == '_' %} selected{% endif %}>{{ text_underscore }}</option>
+            </select>
+          {% endif %}
         {% endfor %}
       </section>
       <section role="tabpanel" id="ocn-admin-settings_history" aria-labelledby="ocn-admin-tab-settings_history" tabindex="0" hidden

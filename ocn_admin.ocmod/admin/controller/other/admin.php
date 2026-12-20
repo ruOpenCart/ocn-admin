@@ -8,6 +8,7 @@ class Admin extends \Opencart\System\Engine\Controller {
 	private const DEFAULTS = [
 		'other_admin_status' => '1', 'other_admin_search' => '1', 'other_admin_tools' => '1',
 		'other_admin_filemanager' => '1',
+		'other_admin_translit' => '0', 'other_admin_separator' => '-',
 		'other_admin_forms' => '1', 'other_admin_links' => '1', 'other_admin_titles' => '1', 'other_admin_counts' => '1'
 	];
 	private const EXTRA_EVENTS = [
@@ -74,6 +75,10 @@ class Admin extends \Opencart\System\Engine\Controller {
 		$settings = $this->model_setting_setting->getSetting(self::GROUP, 0) + self::DEFAULTS;
 
 		foreach (self::DEFAULTS as $key => $default) {
+			if ($key === 'other_admin_separator') {
+				$data['separator'] = $settings[$key];
+				continue;
+			}
 			$data['switches'][substr($key, strlen(self::GROUP) + 1)] = $settings[$key];
 		}
 
@@ -125,11 +130,12 @@ class Admin extends \Opencart\System\Engine\Controller {
 				$dir = $files->directory($directory);
 				$this->load->model('extension/ocn_admin/other/media');
 				$media = $this->model_extension_ocn_admin_other_media;
-				$translit = $read('translit') === '1';
+				$translit = isset($params['translit']) ? $read('translit') === '1' : (bool)$this->config->get('other_admin_translit');
+				$separator = $read('separator') ?: ($this->config->get('other_admin_separator') ?: '-');
 				$file = $this->request->files['file'] ?? [];
 				$name = match ($read('action')) {
-					'folder' => $media->folder($dir, $read('folder'), $translit),
-					'upload' => $media->upload($dir, $file, $translit, $read('webp') === '1'),
+					'folder' => $media->folder($dir, $read('folder'), $translit, $separator),
+					'upload' => $media->upload($dir, $file, $translit, $read('webp') === '1', $separator),
 					default => throw new \RuntimeException('error_upload')
 				};
 				$result = ['success' => $this->language->get('fm_success'), 'path' => ($directory !== '' ? $directory . '/' : '') . $name];
@@ -281,9 +287,9 @@ class Admin extends \Opencart\System\Engine\Controller {
 
 		foreach (self::DEFAULTS as $key => $default) {
 			$field = substr($key, strlen(self::GROUP) + 1);
-			$value = $this->request->post[$field] ?? null;
+			$value = $this->request->post[$field] ?? (in_array($field, ['separator', 'translit'], true) ? ($this->config->get($key) ?? $default) : null);
 
-			if (!in_array($value, ['0', '1'], true)) {
+			if (!in_array($value, $field === 'separator' ? ['-', '_'] : ['0', '1'], true)) {
 				$json['error']['warning'] ??= $this->language->get('error_request');
 				break;
 			}
@@ -313,9 +319,9 @@ class Admin extends \Opencart\System\Engine\Controller {
 			// A restored copy must pass the same checks as the form.
 			'validate' => function(array $data, int $id): array {
 				// Backups made before these options were added.
-				$data += array_intersect_key(self::DEFAULTS, array_flip(['other_admin_counts', 'other_admin_search', 'other_admin_tools', 'other_admin_forms', 'other_admin_filemanager']));
+				$data += array_intersect_key(self::DEFAULTS, array_flip(['other_admin_counts', 'other_admin_search', 'other_admin_tools', 'other_admin_forms', 'other_admin_filemanager', 'other_admin_translit', 'other_admin_separator']));
 				foreach (self::DEFAULTS as $key => $default) {
-					if (!in_array($data[$key] ?? null, ['0', '1'], true)) {
+					if (!in_array($data[$key] ?? null, $key === 'other_admin_separator' ? ['-', '_'] : ['0', '1'], true)) {
 						return [$this->language->get('error_restore')];
 					}
 				}

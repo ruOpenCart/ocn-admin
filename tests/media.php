@@ -76,11 +76,14 @@ try {
 	foreach (['other.jpg', 'other.webp', 'other.php', 'other.svg', 'other.ico'] as $invalid) {
 		rejects(fn() => $upload($invalid), 'error_file_type');
 	}
-	check($upload('Мой файл.PNG') === 'Мой файл.png', 'Original name');
+	check($upload('Мой файл.PNG') === 'Мой-файл.png', 'Replace spaces even without transliteration');
+	check($media->renamed('Изображение  номер 1.png', 'png', true, '_') === 'izobrazhenie_nomer_1.png', 'Separator');
+	rejects(fn() => $media->renamed('one.jpg', 'png', true, '_'), 'error_filename');
+	rejects(fn() => $media->renamed('one.png', 'png', true, '/'), 'error_filename');
 	check($upload('Деталь.2026.png', true) === 'detal-2026.png', 'Russian transliteration');
 	check($upload('test.php.png') === 'test-php.png', 'Multiple extensions');
 	$png = file_get_contents($source);
-	check(file_get_contents($base . 'Мой файл.png') === $png, 'Unmodified PNG');
+	check(file_get_contents($base . 'Мой-файл.png') === $png, 'Unmodified PNG');
 	$ico = pack('vvvCCCCvvVV', 0, 1, 1, 12, 10, 0, 0, 1, 32, strlen($png), 22) . $png;
 	file_put_contents($source, $ico);
 	check($upload('favicon.ico', false, true) === 'favicon.ico' && file_get_contents($base . 'favicon.ico') === $ico, 'ICO');
