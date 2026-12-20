@@ -1,3 +1,9 @@
+/* Shrink the search field first. Wrapping a single nav item doubles the header height. */
+#header:has(#ocn-admin-search) .navbar-nav {
+  flex: 0 0 auto;
+  flex-wrap: nowrap;
+}
+#header:has(#ocn-admin-search) #button-menu { flex-shrink: 0; }
 #ocn-admin-search {
   position: relative;
   flex: 0 1 26rem;
@@ -137,7 +143,7 @@
     align-items: center;
     padding-inline: 0 !important;
     margin-inline: 0;
-    width: min(11.9vw, 44px);
+    width: min(calc((100vw - 28px) / 8), 44px);
     min-height: 44px;
   }
   #header:has(#ocn-admin-search) .navbar-nav > li > .dropdown-toggle::after { display: none; }
