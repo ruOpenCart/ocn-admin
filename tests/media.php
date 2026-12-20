@@ -1,0 +1,126 @@
+<?php
+// php ocn/admin/tests/media.php — CLI-only fixtures, no store or HTTP server.
+namespace Opencart\Admin\Model\Extension\OcnAdmin\Other;
+
+use Opencart\System\Engine;
+use RuntimeException;
+
+if (PHP_SAPI !== 'cli') {
+	exit;
+}
+
+require dirname(__DIR__, 3) . '/upload/system/engine/registry.php';
+require dirname(__DIR__, 3) . '/upload/system/engine/config.php';
+require dirname(__DIR__, 3) . '/upload/system/engine/model.php';
+require __DIR__ . '/../ocn_admin.ocmod/admin/model/other/media.php';
+
+// Supply only the fixture as the trusted PHP multipart upload in this process.
+function is_uploaded_file(string $path): bool {
+	return $path === $GLOBALS['source'];
+}
+
+function check(bool $ok, string $message): void {
+	if (!$ok) {
+		throw new RuntimeException($message);
+	}
+}
+
+function rejects(callable $action, string $reason): void {
+	try {
+		$action();
+	} catch (RuntimeException $e) {
+		check($reason === $e->getMessage(), 'Expected ' . $reason . ', got ' . $e->getMessage());
+		return;
+	}
+	throw new RuntimeException('Expected ' . $reason);
+}
+
+$registry = new Engine\Registry();
+$registry->config = new Engine\Config();
+$registry->config->set('config_file_max_size', '1');
+$media = new Media($registry);
+$base = sys_get_temp_dir() . '/ocn-media-' . bin2hex(random_bytes(8)) . '/';
+check(mkdir($base, 0700), 'Temporary directory');
+$source = $base . 'fixture.tmp';
+$upload = function(string $name, bool $translit = false, bool $webp = false) use ($media, $base, $source): string {
+	clearstatcache(true, $source);
+	// OpenCart passes string error codes. Client-supplied MIME and size are not trusted.
+	return $media->upload($base, ['tmp_name' => $source, 'name' => $name, 'error' => '0', 'size' => '1', 'type' => 'image/png'], $translit, $webp);
+};
+
+try {
+	check($media->folder($base, 'Новые товары', true) === 'novye-tovary', 'Folder transliteration');
+	check(is_file($base . 'novye-tovary/index.html'), 'Missing directory index');
+	check($media->folder($base, 'Фото', false) === 'Фото', 'Folder name');
+	rejects(fn() => $media->folder($base, 'Новые товары', true), 'error_exists');
+	foreach (['../bad', '..', 'a/b', 'a\\b', '.hidden', 'ab', 'NUL', 'a&amp;b', str_repeat('x', 129)] as $invalid) {
+		rejects(fn() => $media->folder($base, $invalid, false), 'error_folder');
+	}
+
+	rejects(fn() => $media->upload($base, ['tmp_name' => __FILE__, 'error' => 0, 'name' => 'fake.gif'], false, false), 'error_upload');
+	rejects(fn() => $media->upload($base, ['error' => '1'], false, false), 'error_upload_size');
+	rejects(fn() => $media->upload($base, ['error' => '3'], false, false), 'error_upload');
+	file_put_contents($source, 'not an image');
+	rejects(fn() => $upload('fake.png'), 'error_file_type');
+	file_put_contents($source, str_repeat('x', 1048577));
+	rejects(fn() => $upload('large.jpg'), 'error_upload_size');
+
+	$image = imagecreatetruecolor(12, 10);
+	imagealphablending($image, false);
+	imagesavealpha($image, true);
+	imagefill($image, 0, 0, imagecolorallocatealpha($image, 180, 80, 220, 64));
+	imagepng($image, $source);
+	foreach (['../file.png', 'a\b.png', '.hidden.png', 'CON.png', str_repeat('x', 252) . '.png'] as $invalid) {
+		rejects(fn() => $upload($invalid), 'error_filename');
+	}
+	foreach (['other.jpg', 'other.webp', 'other.php', 'other.svg', 'other.ico'] as $invalid) {
+		rejects(fn() => $upload($invalid), 'error_file_type');
+	}
+	check($upload('Мой файл.PNG') === 'Мой файл.png', 'Original name');
+	check($upload('Деталь.2026.png', true) === 'detal-2026.png', 'Russian transliteration');
+	check($upload('test.php.png') === 'test-php.png', 'Multiple extensions');
+	$png = file_get_contents($source);
+	check(file_get_contents($base . 'Мой файл.png') === $png, 'Unmodified PNG');
+	$ico = pack('vvvCCCCvvVV', 0, 1, 1, 12, 10, 0, 0, 1, 32, strlen($png), 22) . $png;
+	file_put_contents($source, $ico);
+	check($upload('favicon.ico', false, true) === 'favicon.ico' && file_get_contents($base . 'favicon.ico') === $ico, 'ICO');
+	file_put_contents($source, substr($ico, 0, 23));
+	rejects(fn() => $upload('broken.ico'), 'error_file_type');
+	file_put_contents($source, substr_replace($png, pack('NN', 16000, 16000), 16, 8));
+	rejects(fn() => $upload('oversized.png'), 'error_memory');
+	check(!file_exists($base . 'oversized.png'), 'Oversized image was written');
+	file_put_contents($source, substr($png, 0, 26));
+	rejects(fn() => $upload('truncated.png'), 'error_file_type');
+	imagegif($image, $source);
+	check($upload('demo.gif', true, true) === 'demo.gif' && file_get_contents($base . 'demo.gif') === file_get_contents($source), 'GIF unchanged');
+	imagejpeg($image, $source);
+	check($upload('demo.jpeg') === 'demo.jpeg', 'JPEG');
+	if (function_exists('imagewebp') && function_exists('imagecreatefromwebp')) {
+		check($upload('photo.JPEG', true, true) === 'photo.webp', 'JPEG conversion');
+		$previous = file_get_contents($base . 'photo.webp');
+		file_put_contents($source, $png);
+		rejects(fn() => $upload('photo.png', false, true), 'error_exists');
+		check(file_get_contents($base . 'photo.webp') === $previous, 'Existing file changed');
+		check($upload('Ёлка.png', true, true) === 'yolka.webp', 'PNG conversion');
+		$webp = imagecreatefromwebp($base . 'yolka.webp');
+		check(abs((imagecolorat($webp, 1, 1) >> 24) - 64) <= 1, 'PNG transparency lost');
+		imagewebp($image, $source);
+		check($upload('keep.webp', true, true) === 'keep.webp' && file_get_contents($base . 'keep.webp') === file_get_contents($source), 'WebP unchanged');
+	} else {
+		rejects(fn() => $upload('photo.jpg', false, true), 'error_webp');
+		check(!file_exists($base . 'photo.webp'), 'Partial output');
+	}
+	echo "OK: media validation, filenames, folders, sizes, format preservation, WebP and collisions\n";
+} finally {
+	foreach (new \FilesystemIterator($base) as $entry) {
+		if ($entry->isDir()) {
+			if (is_file($entry->getPathname() . '/index.html')) {
+				unlink($entry->getPathname() . '/index.html');
+			}
+			rmdir($entry->getPathname());
+		} else {
+			unlink($entry->getPathname());
+		}
+	}
+	rmdir($base);
+}

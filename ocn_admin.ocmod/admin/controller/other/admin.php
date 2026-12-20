@@ -7,9 +7,11 @@ class Admin extends \Opencart\System\Engine\Controller {
 	private const GROUP = 'other_admin';
 	private const DEFAULTS = [
 		'other_admin_status' => '1', 'other_admin_search' => '1', 'other_admin_tools' => '1',
+		'other_admin_filemanager' => '1',
 		'other_admin_forms' => '1', 'other_admin_links' => '1', 'other_admin_titles' => '1', 'other_admin_counts' => '1'
 	];
 	private const EXTRA_EVENTS = [
+		'filemanager' => ['common/filemanager', 'filemanager'],
 		'toolbar' => ['common/header', 'toolbar'],
 		'product_editor' => ['catalog/product_form', 'forms'],
 		'category_editor' => ['catalog/category_form', 'forms']
@@ -90,6 +92,53 @@ class Admin extends \Opencart\System\Engine\Controller {
 		$data['footer'] = $this->load->controller('common/footer');
 
 		$this->response->setOutput($this->load->view('extension/ocn_admin/other/admin', $data));
+	}
+
+	public function files(): void {
+		$this->response->addHeader('Content-Type: application/json');
+		$this->response->addHeader('Cache-Control: no-store');
+		$this->load->language('extension/ocn_admin/other/filemanager');
+		$token = $this->session->data['user_token'] ?? '';
+		$method = $this->request->server['REQUEST_METHOD'] ?? '';
+
+		try {
+			if (!$this->user->isLogged() || !$token || $token !== ($this->request->get['user_token'] ?? null)
+				|| !$this->config->get('other_admin_status') || !$this->config->get('other_admin_filemanager')
+				|| !$this->user->hasPermission('access', self::ROUTE) || !$this->user->hasPermission('access', 'common/filemanager')
+				|| ($method !== 'GET' && ($method !== 'POST' || !$this->user->hasPermission('modify', 'common/filemanager')))) {
+				throw new \RuntimeException('error_permission');
+			}
+
+			$params = $method === 'GET' ? $this->request->get : $this->request->post;
+			$read = static function (string $key) use ($params): string {
+				if (isset($params[$key]) && !is_string($params[$key])) {
+					throw new \RuntimeException('error_directory');
+				}
+				return html_entity_decode($params[$key] ?? '', ENT_QUOTES, 'UTF-8');
+			};
+			$directory = $read('directory');
+			$this->load->model('extension/ocn_admin/other/files');
+			$files = $this->model_extension_ocn_admin_other_files;
+			if ($method === 'GET') {
+				$result = $files->listing($directory, $read('search'), (int)$read('page'), (int)$read('limit'), $read('preferred'));
+			} else {
+				$dir = $files->directory($directory);
+				$this->load->model('extension/ocn_admin/other/media');
+				$media = $this->model_extension_ocn_admin_other_media;
+				$translit = $read('translit') === '1';
+				$file = $this->request->files['file'] ?? [];
+				$name = match ($read('action')) {
+					'folder' => $media->folder($dir, $read('folder'), $translit),
+					'upload' => $media->upload($dir, $file, $translit, $read('webp') === '1'),
+					default => throw new \RuntimeException('error_upload')
+				};
+				$result = ['success' => $this->language->get('fm_success'), 'path' => ($directory !== '' ? $directory . '/' : '') . $name];
+			}
+		} catch (\RuntimeException $e) {
+			$key = preg_match('/^error_[a-z_]+$/D', $e->getMessage()) ? $e->getMessage() : 'error_write';
+			$result = ['error' => $this->language->get('fm_' . $key)];
+		}
+		$this->response->setOutput(json_encode($result, JSON_INVALID_UTF8_SUBSTITUTE));
 	}
 
 	public function search(): void {
@@ -264,7 +313,7 @@ class Admin extends \Opencart\System\Engine\Controller {
 			// A restored copy must pass the same checks as the form.
 			'validate' => function(array $data, int $id): array {
 				// Backups made before these options were added.
-				$data += array_intersect_key(self::DEFAULTS, array_flip(['other_admin_counts', 'other_admin_search', 'other_admin_tools', 'other_admin_forms']));
+				$data += array_intersect_key(self::DEFAULTS, array_flip(['other_admin_counts', 'other_admin_search', 'other_admin_tools', 'other_admin_forms', 'other_admin_filemanager']));
 				foreach (self::DEFAULTS as $key => $default) {
 					if (!in_array($data[$key] ?? null, ['0', '1'], true)) {
 						return [$this->language->get('error_restore')];

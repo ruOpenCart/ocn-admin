@@ -25,6 +25,9 @@ class Toolbar extends \Opencart\System\Engine\Controller {
 		}
 
 		$search = $tools = $assets = '';
+		if ($this->config->get('other_admin_filemanager') && $this->user->hasPermission('access', 'common/filemanager')) {
+			$assets .= $this->assets('filemanager');
+		}
 		if ($this->config->get('other_admin_search') && isset($parts['search'])) {
 			$this->load->language('extension/ocn_admin/event/search');
 			$search = $this->load->view('extension/ocn_admin/event/search', [
