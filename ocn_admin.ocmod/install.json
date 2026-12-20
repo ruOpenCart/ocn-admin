@@ -1,0 +1,24 @@
+{
+  "name": "OCN: Admin",
+  "description": "Ссылки на витрину и названия редактируемых товаров и категорий в панели управления OpenCart.",
+  "code": "ocn_admin",
+  "version": "1.0.0-beta.1",
+  "author": "OCN",
+  "link": "",
+  "compatibility": {
+    "opencart_min": "4.1.0.4",
+    "opencart_tested": ["4.1.0.4"],
+    "php_min": "8.1"
+  },
+  "ocn": {
+    "release": {
+      "repository": "ruOpenCart/ocn-admin",
+      "asset": "ocn_admin.ocmod.zip"
+    },
+    "menu": {
+      "route": "extension/ocn_admin/other/admin",
+      "icon": "fa-solid fa-table-columns",
+      "sort_order": 15
+    }
+  }
+}

@@ -1,0 +1,187 @@
+<?php
+namespace Opencart\Admin\Controller\Extension\OcnAdmin\Other;
+
+class Admin extends \Opencart\System\Engine\Controller {
+	private const ROUTE = 'extension/ocn_admin/other/admin';
+	private const VIEWS = ['product_list', 'category_list', 'product_form', 'category_form'];
+	private const GROUP = 'other_admin';
+	private const DEFAULTS = ['other_admin_status' => '1', 'other_admin_links' => '1', 'other_admin_titles' => '1'];
+	private const HISTORY_KIND = 'admin';
+	private const HISTORY_SOURCE = ['type' => 'setting', 'group' => self::GROUP, 'stores' => false];
+
+	public function index(): void {
+		$this->load->language('extension/ocn_admin/other/admin');
+		$this->load->language('extension/ocn_admin/kit/settings_history');
+
+		if ($this->user->hasPermission('modify', self::ROUTE)) {
+			// Finishes the setup after files were replaced in place: the event, the default settings, the menu.
+			$this->load->model('extension/ocn_admin/kit/setup');
+			$this->model_extension_ocn_admin_kit_setup->ensure();
+			$this->setup();
+		}
+
+		$this->document->setTitle($this->language->get('heading_title'));
+
+		$token = 'user_token=' . $this->session->data['user_token'];
+
+		$data['breadcrumbs'] = [];
+
+		$data['breadcrumbs'][] = [
+			'text' => $this->language->get('text_home'),
+			'href' => $this->url->link('common/dashboard', $token)
+		];
+
+		$data['breadcrumbs'][] = [
+			'text' => $this->language->get('text_extension'),
+			'href' => $this->url->link('marketplace/extension', $token . '&type=other')
+		];
+
+		$data['breadcrumbs'][] = [
+			'text' => $this->language->get('heading_title'),
+			'href' => $this->url->link(self::ROUTE, $token)
+		];
+
+		$data['save'] = $this->url->link(self::ROUTE . '.save', $token);
+		$data['back'] = $this->url->link('marketplace/extension', $token . '&type=other');
+
+		$this->load->model('setting/setting');
+
+		$settings = $this->model_setting_setting->getSetting(self::GROUP, 0) + self::DEFAULTS;
+
+		foreach (self::DEFAULTS as $key => $default) {
+			$data['switches'][substr($key, strlen(self::GROUP) + 1)] = $settings[$key];
+		}
+
+		$this->load->model('extension/ocn_admin/kit/version');
+		$data['version_panel'] = $this->model_extension_ocn_admin_kit_version->panel(self::ROUTE);
+
+		$view = DIR_EXTENSION . 'ocn_admin/admin/view/';
+		$data['script_revision'] = filemtime($view . 'javascript/admin.js');
+		$data['settings_history_revision'] = filemtime($view . 'javascript/kit/settings-history.js');
+		$data['settings_history_url'] = $this->url->link(self::ROUTE . '.settingsHistory', $token);
+		$this->document->addStyle('../extension/ocn_admin/admin/view/stylesheet/admin.css?v=' . filemtime($view . 'stylesheet/admin.css'));
+		$this->document->addStyle('../extension/ocn_admin/admin/view/stylesheet/kit/settings-history.css?v=' . filemtime($view . 'stylesheet/kit/settings-history.css'));
+
+		$data['header'] = $this->load->controller('common/header');
+		$data['column_left'] = $this->load->controller('common/column_left');
+		$data['footer'] = $this->load->controller('common/footer');
+
+		$this->response->setOutput($this->load->view('extension/ocn_admin/other/admin', $data));
+	}
+
+	/**
+	 * Save
+	 *
+	 * @return void
+	 */
+	public function save(): void {
+		$this->load->language('extension/ocn_admin/other/admin');
+
+		$json = [];
+
+		if (!$this->user->hasPermission('modify', self::ROUTE)) {
+			$json['error']['warning'] = $this->language->get('error_permission');
+		}
+
+		$settings = [];
+
+		foreach (self::DEFAULTS as $key => $default) {
+			$field = substr($key, strlen(self::GROUP) + 1);
+			$value = $this->request->post[$field] ?? null;
+
+			if (!in_array($value, ['0', '1'], true)) {
+				$json['error']['warning'] ??= $this->language->get('error_request');
+				break;
+			}
+
+			$settings[$key] = $value;
+		}
+
+		if (!$json) {
+			$this->load->model('setting/setting');
+			$this->load->model('extension/ocn_admin/kit/settings_history');
+
+			$before = $this->model_extension_ocn_admin_kit_settings_history->read(self::HISTORY_KIND, 0, self::HISTORY_SOURCE);
+
+			$this->model_setting_setting->editSetting(self::GROUP, $settings, 0);
+			$this->model_extension_ocn_admin_kit_settings_history->record(self::HISTORY_KIND, 0, $before, self::HISTORY_SOURCE);
+
+			$json['success'] = $this->language->get('text_success');
+		}
+
+		$this->response->addHeader('Content-Type: application/json');
+		$this->response->setOutput(json_encode($json));
+	}
+
+	public function settingsHistory(): void {
+		$this->load->model('extension/ocn_admin/kit/settings_history');
+		$this->model_extension_ocn_admin_kit_settings_history->handle(self::HISTORY_KIND, self::HISTORY_SOURCE + [
+			// A restored copy must pass the same checks as the form.
+			'validate' => function(array $data, int $id): array {
+				foreach (self::DEFAULTS as $key => $default) {
+					if (!in_array($data[$key] ?? null, ['0', '1'], true)) {
+						return [$this->language->get('error_restore')];
+					}
+				}
+
+				return array_diff_key($data, self::DEFAULTS) ? [$this->language->get('error_restore')] : [];
+			}
+		]);
+	}
+
+	public function release(): void {
+		$this->load->model('extension/ocn_admin/kit/version');
+		$this->model_extension_ocn_admin_kit_version->endpoint(self::ROUTE);
+	}
+
+	/**
+	 * Called by Extensions > Extensions > Other after OpenCart registered the extension and granted the route to the user's group.
+	 *
+	 * @return void
+	 */
+	public function install(): void {
+		if ($this->user->hasPermission('modify', 'extension/other')) {
+			$this->load->model('extension/ocn_admin/kit/setup');
+			$this->model_extension_ocn_admin_kit_setup->install();
+			$this->setup();
+		}
+	}
+
+	public function uninstall(): void {
+		if ($this->user->hasPermission('modify', 'extension/other')) {
+			$this->load->model('setting/event');
+
+			foreach (self::VIEWS as $view) {
+				$this->model_setting_event->deleteEventByCode('ocn_admin_' . $view);
+			}
+
+			$this->load->model('extension/ocn_admin/kit/setup');
+			$this->model_extension_ocn_admin_kit_setup->uninstall();
+		}
+	}
+
+	private function setup(): void {
+		$this->load->model('setting/event');
+
+		foreach (self::VIEWS as $view) {
+			$code = 'ocn_admin_' . $view;
+
+			if (!$this->model_setting_event->getEventByCode($code)) {
+				$this->model_setting_event->addEvent([
+					'code'        => $code,
+					'description' => 'OCN Admin: ' . $view,
+					'trigger'     => 'admin/view/catalog/' . $view . '/after',
+					'action'      => 'extension/ocn_admin/event/catalog',
+					'status'      => 1,
+					'sort_order'  => 0
+				]);
+			}
+		}
+
+		$this->load->model('setting/setting');
+
+		if (!$this->model_setting_setting->getSetting(self::GROUP, 0)) {
+			$this->model_setting_setting->editSetting(self::GROUP, self::DEFAULTS, 0);
+		}
+	}
+}

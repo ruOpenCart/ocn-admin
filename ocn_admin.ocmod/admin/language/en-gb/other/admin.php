@@ -1,0 +1,21 @@
+<?php
+$_['heading_title']      = 'OCN: Admin';
+$_['text_extension']     = 'Extensions';
+$_['text_edit']          = 'OCN: Admin settings';
+$_['text_success']       = 'Settings saved.';
+$_['text_ocn_menu']      = 'Admin';
+$_['text_about']         = 'Choose what to show for products and categories in the Catalog section.';
+$_['entry_status']       = 'Enable module';
+$_['entry_links']        = 'Storefront links';
+$_['entry_titles']       = 'Names in page headings';
+$_['help_status']        = 'Turning off the module preserves both settings.';
+$_['help_links']         = 'Open products and categories available on the storefront from a list or an edit form.';
+$_['help_titles']        = 'Show the name of the product or category you are editing in the page heading.';
+$_['tab_general']        = 'Settings';
+$_['tab_version']        = 'Version';
+$_['button_save']        = 'Save';
+$_['button_save_close']  = 'Save and close';
+$_['button_cancel']      = 'Back';
+$_['error_permission']   = 'You do not have permission to modify these settings.';
+$_['error_request']      = 'Could not save settings. Reload the page and try again.';
+$_['error_restore']      = 'This backup contains invalid settings. Choose a different backup.';
