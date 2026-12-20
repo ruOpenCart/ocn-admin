@@ -2,15 +2,22 @@
 namespace Opencart\Catalog\Controller\Extension\OcnAdmin\Event;
 
 class Counts extends \Opencart\System\Engine\Controller {
+	private bool $menu = false;
+
+	public function menu(string &$route, array &$args): void {
+		// A standalone sidebar or a short list of direct children is cheaper with the stock queries.
+		$this->menu = $route === 'common/menu';
+	}
+
 	public function index(string &$route, array &$args): void {
-		if ($route !== 'catalog/product.getTotalProducts' || count($args) !== 1) {
+		if (!$this->menu || $route !== 'catalog/product.getTotalProducts' || count($args) !== 1) {
 			return;
 		}
 
-		// Only the exact counter calls from common/menu, module/category and product/category.
+		// Batch subtree counters in common/menu and reuse them later in module/category.
 		$data = $args[0] ?? null;
 
-		if (!is_array($data) || count($data) !== 2 || !is_bool($data['filter_sub_category'] ?? null)) {
+		if (!is_array($data) || count($data) !== 2 || ($data['filter_sub_category'] ?? false) !== true) {
 			return;
 		}
 

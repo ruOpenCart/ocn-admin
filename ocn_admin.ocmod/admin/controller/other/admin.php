@@ -233,6 +233,8 @@ class Admin extends \Opencart\System\Engine\Controller {
 		if ($this->user->hasPermission('modify', 'extension/other')) {
 			$this->load->model('setting/event');
 			$this->model_setting_event->deleteEventByCode('ocn_admin_counts');
+			$this->model_setting_event->deleteEventByCode('ocn_admin_menu_counts');
+			$this->model_setting_event->deleteEventByCode('ocn_admin_appearance');
 
 			foreach (self::VIEWS as $view) {
 				$this->model_setting_event->deleteEventByCode('ocn_admin_' . $view);
@@ -245,6 +247,28 @@ class Admin extends \Opencart\System\Engine\Controller {
 
 	private function setup(): void {
 		$this->load->model('setting/event');
+
+		if (!$this->model_setting_event->getEventByCode('ocn_admin_appearance')) {
+			$this->model_setting_event->addEvent([
+				'code'        => 'ocn_admin_appearance',
+				'description' => 'OCN Admin: light, dark and system colour modes',
+				'trigger'     => 'admin/view/common/header/after',
+				'action'      => 'extension/ocn_admin/event/appearance',
+				'status'      => 1,
+				'sort_order'  => 900
+			]);
+		}
+
+		if (!$this->model_setting_event->getEventByCode('ocn_admin_menu_counts')) {
+			$this->model_setting_event->addEvent([
+				'code'        => 'ocn_admin_menu_counts',
+				'description' => 'OCN Admin: detect standard category menu',
+				'trigger'     => 'catalog/controller/common/menu/before',
+				'action'      => 'extension/ocn_admin/event/counts.menu',
+				'status'      => 1,
+				'sort_order'  => 900
+			]);
+		}
 
 		if (!$this->model_setting_event->getEventByCode('ocn_admin_counts')) {
 			$this->model_setting_event->addEvent([

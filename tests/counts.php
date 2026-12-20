@@ -29,6 +29,7 @@ function requestRegistry(object $db): Engine\Registry {
 	$r->config->set('other_admin_counts', 1);
 	$r->factory = new Engine\Factory($r);
 	$r->event = new Engine\Event($r);
+	$r->event->register('controller/common/menu/before', new Engine\Action('extension/ocn_admin/event/counts.menu'));
 	$r->event->register('model/catalog/product.getTotalProducts/before', new Engine\Action('extension/ocn_admin/event/counts'));
 	$r->load = new Engine\Loader($r);
 	$r->load->model('catalog/product');
@@ -67,6 +68,12 @@ $db->pdo->exec("
 $r = requestRegistry($db);
 $native = new Opencart\Catalog\Model\Catalog\Product($r);
 $menu = ['filter_category_id' => '1', 'filter_sub_category' => true];
+$route = 'common/menu';
+$args = [];
+$r->model_catalog_product->getTotalProducts($menu);
+$r->model_catalog_product->getTotalProducts($menu);
+check($db->queries === 2, 'Standalone module should not batch the whole catalogue');
+$r->event->trigger('controller/common/menu/before', [&$route, &$args]);
 
 foreach ([[0, 1], [0, 2], [1, 1]] as [$store, $language]) {
 	$r->config->set('config_store_id', $store);
@@ -79,7 +86,7 @@ foreach ([[0, 1], [0, 2], [1, 1]] as [$store, $language]) {
 			check($r->model_catalog_product->getTotalProducts($data) === $expected, "Mismatch for $store/$language/$id/$subtree");
 		}
 	}
-	check($db->queries - $start === 11, 'Expected ten reference queries and one batch');
+	check($db->queries - $start === 16, 'Expected ten references, five direct counts and one batch');
 }
 
 $r->config->set('config_store_id', 0);

@@ -1,0 +1,103 @@
+/* Bootstrap supplies the dark palette. Override only fixed light colours in the admin UI. */
+html[data-bs-theme="dark"] {
+  color-scheme: dark;
+  --bs-body-bg: #202831;
+  --bs-body-bg-rgb: 32, 40, 49;
+  --bs-body-color: #e1e8f0;
+  --bs-body-color-rgb: 225, 232, 240;
+  --bs-secondary-bg: #313e4c;
+  --bs-tertiary-bg: #293442;
+  --bs-border-color: #465566;
+  background-color: #161d25;
+}
+html[data-bs-theme="dark"] body,
+html[data-bs-theme="dark"] #container {
+  color: var(--bs-body-color);
+  background: #161d25;
+}
+html[data-bs-theme="dark"] #header {
+  background-color: var(--bs-body-bg) !important;
+  border-color: var(--bs-border-color);
+  box-shadow: 0 1px 4px rgb(0 0 0 / 25%);
+}
+html[data-bs-theme="dark"] #header .navbar-nav > li > .nav-link,
+html[data-bs-theme="dark"] #button-menu {
+  color: var(--bs-body-color);
+}
+html[data-bs-theme="dark"] #header .navbar-nav li > .nav-link:is(:hover, :focus-visible, .show),
+html[data-bs-theme="dark"] #header .navbar-nav li.show > .nav-link,
+html[data-bs-theme="dark"] #button-menu:hover {
+  color: var(--bs-emphasis-color);
+  background: var(--bs-secondary-bg);
+}
+html[data-bs-theme="dark"] #ocn-appearance button:focus-visible {
+  outline: 2px solid var(--bs-link-color);
+  outline-offset: -3px;
+}
+html[data-bs-theme="dark"] #menu li li a,
+html[data-bs-theme="dark"] #stats li {
+  color: #b6c4d5;
+}
+html[data-bs-theme="dark"] #menu li.active > a,
+html[data-bs-theme="dark"] #menu li.active > a > i {
+  color: #80ceff;
+}
+html[data-bs-theme="dark"] .page-header h1 {
+  color: var(--bs-emphasis-color);
+  text-shadow: none;
+}
+html[data-bs-theme="dark"] :is(legend, .page-header),
+html[data-bs-theme="dark"] .row.mb-3 + .row.mb-3::before,
+html[data-bs-theme="dark"] .nav-tabs > li > a:hover {
+  border-color: var(--bs-border-color);
+}
+html[data-bs-theme="dark"] .nav-tabs > li > a {
+  color: var(--bs-link-color);
+}
+html[data-bs-theme="dark"] .nav-tabs li.nav-item a.active {
+  color: var(--bs-emphasis-color);
+}
+html[data-bs-theme="dark"] :is(.card, .card-body).bg-light,
+html[data-bs-theme="dark"] .form-control.bg-white {
+  background-color: var(--bs-tertiary-bg) !important;
+}
+html[data-bs-theme="dark"] .btn-light {
+  --bs-btn-bg: var(--bs-tertiary-bg);
+  --bs-btn-border-color: var(--bs-border-color);
+  --bs-btn-color: var(--bs-body-color);
+  --bs-btn-hover-bg: var(--bs-secondary-bg);
+  --bs-btn-hover-border-color: #64778d;
+  --bs-btn-hover-color: var(--bs-emphasis-color);
+}
+html[data-bs-theme="dark"] #extension-list,
+html[data-bs-theme="dark"] #extension-list .extension-name :is(p, p span, h4 a),
+html[data-bs-theme="dark"] #marketplace-extension-info :is(#buy, #buy #price, #sales, #comment) {
+  color: var(--bs-body-color);
+}
+html[data-bs-theme="dark"] #extension-list :is(section, section > div + div) {
+  border-color: var(--bs-border-color);
+}
+html[data-bs-theme="dark"] #extension-list .extension-preview .extension-description {
+  background-color: var(--bs-body-bg);
+  color: var(--bs-body-color);
+}
+
+/* Preserve custom CodeMirror themes such as Monokai. */
+html[data-bs-theme="dark"] .CodeMirror.cm-s-default {
+  color: #e1e8f0;
+  background: #141b24;
+}
+html[data-bs-theme="dark"] .cm-s-default .CodeMirror-gutters {
+  background: #202831;
+  border-color: var(--bs-border-color);
+}
+html[data-bs-theme="dark"] .cm-s-default .CodeMirror-linenumber { color: #acb9c9; }
+html[data-bs-theme="dark"] .cm-s-default .CodeMirror-cursor { border-left-color: #fff; }
+html[data-bs-theme="dark"] .cm-s-default .CodeMirror-selected { background: #385473; }
+html[data-bs-theme="dark"] .cm-s-default .CodeMirror-activeline-background { background: #263446; }
+html[data-bs-theme="dark"] .cm-s-default :is(.cm-tag, .cm-keyword, .cm-number) { color: #ffb59c; }
+html[data-bs-theme="dark"] .cm-s-default :is(.cm-attribute, .cm-def, .cm-property) { color: #8dceff; }
+html[data-bs-theme="dark"] .cm-s-default :is(.cm-string, .cm-string-2, .cm-atom) { color: #ade7a6; }
+html[data-bs-theme="dark"] .cm-s-default :is(.cm-comment, .cm-meta, .cm-bracket) { color: #adbcd0; }
+html[data-bs-theme="dark"] .cm-s-default :is(.cm-variable-2, .cm-variable-3, .cm-builtin) { color: #ceb0ff; }
+html[data-bs-theme="dark"] .cm-s-default .cm-error { color: #ff9898; }
