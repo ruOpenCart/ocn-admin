@@ -206,9 +206,10 @@
       const items = result.items.filter(item => valid(item.path))
       const buttons = items.map(item => tile(item, search))
       ui.items.replaceChildren(...buttons)
-      ui.items.scrollTop = 0
+      ui.drop.scrollTop = 0
       const index = items.findIndex(item => item.path === preferred)
       select(items[index], buttons[index])
+      if (index >= 0) buttons[index].scrollIntoView({block: 'nearest'})
       if (result.truncated) message(data.truncated, 'warning')
       else message(items.length ? '' : data.empty)
     }
