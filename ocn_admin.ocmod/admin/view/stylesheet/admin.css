@@ -24,6 +24,9 @@
 #ocn-admin-editor [role="tabpanel"] { padding: clamp(1rem, 1.6vw, 1.75rem); min-width: 0; }
 #ocn-admin-editor [data-message] { margin: 1rem 1rem 0; }
 #ocn-admin-editor .btn i { margin-right: .25rem; }
+#ocn-xml .CodeMirror { height: 50vh; border: 1px solid var(--bs-border-color); font-size: 14px; }
+#ocn-xml select { max-width: 100%; min-width: 0; }
+#ocn-xml label:focus-within { outline: 2px solid var(--bs-primary); }
 @media (max-width: 680px) {
   #ocn-admin-editor .ocn-admin-tabs button { flex: 1 1 40%; padding-inline: .25rem; min-height: 44px; }
 }

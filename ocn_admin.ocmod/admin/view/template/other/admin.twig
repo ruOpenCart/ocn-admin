@@ -6,6 +6,9 @@
   </div></div>
   <div class="container-fluid" id="ocn-admin-editor">
     <div class="ocn-admin-actions">
+      {% if xml_url %}
+        <button type="button" class="btn btn-outline-primary me-auto" data-bs-toggle="modal" data-bs-target="#ocn-xml"><i class="fa-solid fa-code" aria-hidden="true"></i> {{ text_xml }}</button>
+      {% endif %}
       <button type="button" class="btn btn-light" data-settings-reset data-confirm="{{ text_settings_reset|escape('html_attr') }}"><i class="fa-solid fa-rotate-left" aria-hidden="true"></i> {{ button_settings_reset }}</button>
       <a class="btn btn-light" href="{{ back }}" data-back><i class="fa-solid fa-arrow-left" aria-hidden="true"></i> {{ button_cancel }}</a>
       <button type="submit" form="form-admin" class="btn btn-outline-primary"><i class="fa-solid fa-floppy-disk" aria-hidden="true"></i> {{ button_save }}</button>
@@ -35,6 +38,37 @@
       <section id="ocn-admin-version" role="tabpanel" aria-labelledby="ocn-admin-tab-version" tabindex="0" hidden>{{ version_panel }}</section>
     </form>
   </div>
+  {% if xml_url %}
+    <div class="modal fade" id="ocn-xml" tabindex="-1" aria-labelledby="ocn-xml-heading" data-url="{{ xml_url }}"
+         data-invalid="{{ error_xml }}" data-failure="{{ error_source }}" data-discard="{{ text_discard }}" data-valid="{{ text_valid }}">
+      <div class="modal-dialog modal-xl modal-fullscreen-md-down modal-dialog-scrollable">
+        <div class="modal-content">
+          <div class="modal-header">
+            <h2 class="modal-title fs-5" id="ocn-xml-heading">{{ text_xml }}</h2>
+            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ text_close }}"></button>
+          </div>
+          <div class="modal-body">
+            <p class="text-muted">{{ help_xml }}</p>
+            <div class="d-flex flex-wrap gap-2 mb-3">
+              <select class="form-select w-auto flex-grow-1" aria-label="{{ text_source }}">
+                <option value="">{{ text_new }}</option>
+                {% for item in modifications %}
+                  <option value="{{ item.modification_id }}">{{ item.name|escape }} ({{ item.code|escape }})</option>
+                {% endfor %}
+              </select>
+              <label class="btn btn-light mb-0">{{ button_import }}<input type="file" class="visually-hidden" accept=".xml"/></label>
+            </div>
+            <textarea class="form-control font-monospace" rows="16" spellcheck="false" aria-label="XML"></textarea>
+          </div>
+          <div class="modal-footer">
+            <span role="status" class="me-auto"></span>
+            <button type="button" class="btn btn-light" data-validate>{{ button_validate }}</button>
+            <button type="button" class="btn btn-primary" data-export><i class="fa-solid fa-download"></i> {{ button_export }}</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  {% endif %}
   <script src="../extension/ocn_admin/admin/view/javascript/admin.js?v={{ script_revision }}"></script>
 </div>
 <script src="../extension/ocn_admin/admin/view/javascript/kit/settings-history.js?v={{ settings_history_revision }}" defer></script>

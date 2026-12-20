@@ -44,6 +44,14 @@ class Admin extends \Opencart\System\Engine\Controller {
 		$data['save'] = $this->url->link(self::ROUTE . '.save', $token);
 		$data['back'] = $this->url->link('marketplace/extension', $token . '&type=other');
 
+		if ($this->canEditXml()) {
+			$data['xml_url'] = $this->url->link(self::ROUTE . '.xml', $token);
+			$data['modifications'] = $this->db->query("SELECT modification_id, name, code FROM `" . DB_PREFIX . "modification` ORDER BY name")->rows;
+			$this->document->addStyle('view/javascript/codemirror/lib/codemirror.css');
+			$this->document->addScript('view/javascript/codemirror/lib/codemirror.js');
+			$this->document->addScript('view/javascript/codemirror/mode/xml/xml.js');
+		}
+
 		$this->load->model('setting/setting');
 
 		$settings = $this->model_setting_setting->getSetting(self::GROUP, 0) + self::DEFAULTS;
@@ -69,11 +77,30 @@ class Admin extends \Opencart\System\Engine\Controller {
 		$this->response->setOutput($this->load->view('extension/ocn_admin/other/admin', $data));
 	}
 
-	/**
-	 * Save
-	 *
-	 * @return void
-	 */
+	private function canEditXml(): bool {
+		return $this->user->hasPermission('modify', self::ROUTE)
+			&& $this->user->hasPermission('access', 'marketplace/modification')
+			&& $this->user->hasPermission('modify', 'marketplace/modification');
+	}
+
+	// Read a single original. Drafts and validation stay entirely in the browser.
+	public function xml(): void {
+		$this->response->addHeader('Content-Type: application/json');
+		$this->response->addHeader('Cache-Control: no-store');
+		$result = [];
+
+		if ($this->canEditXml()) {
+			$this->load->model('setting/modification');
+			$row = $this->model_setting_modification->getModification((int)($this->request->get['modification_id'] ?? 0));
+
+			if ($row) {
+				$result['xml'] = $row['xml'];
+			}
+		}
+
+		$this->response->setOutput(json_encode($result));
+	}
+
 	public function save(): void {
 		$this->load->language('extension/ocn_admin/other/admin');
 
