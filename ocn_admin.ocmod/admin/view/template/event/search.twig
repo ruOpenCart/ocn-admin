@@ -1,0 +1,14 @@
+<div id="ocn-admin-search" role="search" aria-label="{{ ocn_search_title|escape }}" data-url="{{ search_url }}" data-hint="{{ ocn_search_hint|escape }}" data-empty="{{ ocn_search_empty|escape }}" data-loading="{{ ocn_search_loading|escape }}" data-error="{{ ocn_search_error|escape }}" data-count="{{ ocn_search_count|escape }}">
+  <button type="button" class="btn ocn-search-toggle" aria-expanded="false" aria-controls="ocn-search-panel" aria-label="{{ ocn_search_title|escape }}" title="{{ ocn_search_title|escape }}"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i></button>
+  <div id="ocn-search-panel">
+    <div class="ocn-search-field">
+      <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
+      <input type="search" class="form-control" role="combobox" id="ocn-admin-query" aria-label="{{ ocn_search_title|escape }}" aria-expanded="false" aria-autocomplete="list" aria-controls="ocn-search-results" aria-describedby="ocn-search-status" placeholder="{{ ocn_search_placeholder|escape }}" autocomplete="off" spellcheck="false" maxlength="80"/>
+      <button type="button" class="btn ocn-search-close" aria-label="{{ ocn_search_close|escape }}"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
+    </div>
+    <div class="ocn-search-popup" hidden>
+      <div id="ocn-search-status" role="status" aria-live="polite"></div>
+      <div id="ocn-search-results" role="listbox" aria-label="{{ ocn_search_title|escape }}"></div>
+    </div>
+  </div>
+</div>

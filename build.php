@@ -82,7 +82,47 @@ if (is_file($zipPath)) {
 
 $entries = writeZip($stagingDir, $zipPath);
 
-foreach (array_merge(['install.json', 'admin/model/catalog.php', 'admin/controller/event/appearance.php', 'admin/language/en-gb/event/appearance.php', 'admin/language/ru-ru/event/appearance.php', 'admin/view/javascript/appearance.js', 'admin/view/stylesheet/appearance.css', 'catalog/controller/event/counts.php', 'catalog/model/catalog/counts.php', 'admin/model/editor.php', 'admin/model/preview.php', 'admin/controller/other/admin.php', 'admin/language/en-gb/other/admin.php', 'admin/language/ru-ru/other/admin.php', 'admin/view/template/other/admin.twig', 'admin/view/javascript/admin.js', 'admin/view/stylesheet/admin.css', 'admin/controller/event/catalog.php', 'admin/language/en-gb/event/catalog.php', 'admin/language/ru-ru/event/catalog.php', 'system/library/kit/kit.json'], $kitFiles) as $required) {
+foreach (array_merge([
+	'admin/controller/event/appearance.php',
+	'admin/controller/event/catalog.php',
+	'admin/controller/event/forms.php',
+	'admin/controller/event/toolbar.php',
+	'admin/controller/other/admin.php',
+	'admin/language/en-gb/event/appearance.php',
+	'admin/language/en-gb/event/catalog.php',
+	'admin/language/en-gb/event/forms.php',
+	'admin/language/en-gb/event/search.php',
+	'admin/language/en-gb/event/tools.php',
+	'admin/language/en-gb/other/admin.php',
+	'admin/language/ru-ru/event/appearance.php',
+	'admin/language/ru-ru/event/catalog.php',
+	'admin/language/ru-ru/event/forms.php',
+	'admin/language/ru-ru/event/search.php',
+	'admin/language/ru-ru/event/tools.php',
+	'admin/language/ru-ru/other/admin.php',
+	'admin/model/catalog.php',
+	'admin/model/editor.php',
+	'admin/model/preview.php',
+	'admin/model/search.php',
+	'admin/model/tools.php',
+	'admin/view/javascript/admin.js',
+	'admin/view/javascript/appearance.js',
+	'admin/view/javascript/forms.js',
+	'admin/view/javascript/search.js',
+	'admin/view/javascript/tools.js',
+	'admin/view/stylesheet/admin.css',
+	'admin/view/stylesheet/appearance.css',
+	'admin/view/stylesheet/forms.css',
+	'admin/view/stylesheet/search.css',
+	'admin/view/stylesheet/tools.css',
+	'admin/view/template/event/search.twig',
+	'admin/view/template/event/tools.twig',
+	'admin/view/template/other/admin.twig',
+	'catalog/controller/event/counts.php',
+	'catalog/model/catalog/counts.php',
+	'install.json',
+	'system/library/kit/kit.json'
+], $kitFiles) as $required) {
 	if (!in_array($required, $entries, true)) {
 		fwrite(STDERR, "В zip нет {$required}\n");
 		exit(1);

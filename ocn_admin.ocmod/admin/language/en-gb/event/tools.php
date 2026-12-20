@@ -1,0 +1,21 @@
+<?php
+$_['ocn_tools_title'] = 'Quick actions';
+$_['ocn_tools_create'] = 'Add';
+$_['ocn_tools_product'] = 'Product';
+$_['ocn_tools_category'] = 'Category';
+$_['ocn_tools_order'] = 'Order';
+$_['ocn_tools_customer'] = 'Customer';
+$_['ocn_tools_maintenance'] = 'Maintenance mode';
+$_['ocn_tools_closed'] = 'Maintenance mode is on. Customers see a maintenance page.';
+$_['ocn_tools_on'] = 'Enable maintenance mode? Customers will temporarily be unable to check out.';
+$_['ocn_tools_off'] = 'Reopen the store to customers?';
+$_['ocn_tools_clear'] = 'Clear cache';
+$_['ocn_tools_confirm'] = 'Clear the data file cache and compiled templates? Images, sessions and modifications will be kept.';
+$_['ocn_tools_enabled'] = 'Maintenance mode enabled.';
+$_['ocn_tools_disabled'] = 'Store reopened.';
+$_['ocn_tools_cleared'] = 'Cache cleared. Files removed — %d.';
+$_['ocn_tools_error'] = 'Action incomplete. Check the store status and file permissions.';
+$_['ocn_tools_stale'] = 'The state changed. Check the current mode before trying again.';
+$_['ocn_tools_unsupported'] = 'Unavailable with this configuration. Clearing requires the standard file cache.';
+$_['ocn_tools_permission'] = 'Permission denied or session expired.';
+$_['ocn_tools_close'] = 'Close';

@@ -1,0 +1,26 @@
+<li id="ocn-admin-tools" class="nav-item dropdown" data-error="{{ ocn_tools_error|escape }}" data-close="{{ ocn_tools_close|escape }}" data-maintenance="{{ maintenance ? '1' : '0' }}">
+  <button type="button" class="nav-link h-100 px-3 position-relative" data-bs-toggle="dropdown" aria-expanded="false" aria-controls="ocn-tools-list" title="{{ ocn_tools_title }}" aria-label="{{ ocn_tools_title }}">
+    <i class="fa-solid fa-screwdriver-wrench fa-fw fs-5" aria-hidden="true"></i>
+    <span class="ocn-maintenance-flag" title="{{ ocn_tools_closed }}"><i class="fa-solid fa-lock"></i></span>
+  </button>
+  <div id="ocn-tools-list" class="dropdown-menu dropdown-menu-end">
+    {% if add %}
+      <h6 class="dropdown-header">{{ ocn_tools_create }}</h6>
+      {% for key, href in add %}
+        <a class="dropdown-item" href="{{ href }}"><i class="fa-solid fa-plus fa-fw me-2" aria-hidden="true"></i>{{ _context['ocn_tools_' ~ key] }}</a>
+      {% endfor %}
+      {% if maintenance_url or cache_url or maintenance %}<hr class="dropdown-divider">{% endif %}
+    {% endif %}
+    {% if maintenance_url %}
+      <button type="button" class="dropdown-item d-flex align-items-center gap-3" data-maintenance-url="{{ maintenance_url }}" role="switch" aria-checked="{{ maintenance ? 'true' : 'false' }}" data-on="{{ ocn_tools_on|escape }}" data-off="{{ ocn_tools_off|escape }}">
+        {{ ocn_tools_maintenance }}
+        <i class="fa-solid fa-toggle-{{ maintenance ? 'on' : 'off' }} fs-4 ms-auto" aria-hidden="true"></i>
+      </button>
+    {% elseif maintenance %}
+      <span class="dropdown-item-text">{{ ocn_tools_closed }}</span>
+    {% endif %}
+    {% if cache_url %}
+      <button type="button" class="dropdown-item" data-cache-url="{{ cache_url }}" data-confirm="{{ ocn_tools_confirm|escape }}"><i class="fa-solid fa-broom fa-fw me-2" aria-hidden="true"></i>{{ ocn_tools_clear }}</button>
+    {% endif %}
+  </div>
+</li>

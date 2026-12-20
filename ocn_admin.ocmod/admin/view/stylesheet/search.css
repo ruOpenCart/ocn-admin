@@ -1,0 +1,145 @@
+#ocn-admin-search {
+  position: relative;
+  flex: 0 1 26rem;
+  min-width: 0;
+  margin-inline: 1rem;
+  color: var(--bs-body-color);
+}
+#ocn-admin-search .ocn-search-toggle,
+#ocn-admin-search .ocn-search-close,
+#ocn-admin-search [hidden] { display: none; }
+#ocn-admin-search .ocn-search-field {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+#ocn-admin-search .ocn-search-field > i {
+  position: absolute;
+  inset-inline-start: .875rem;
+  color: var(--bs-secondary-color);
+  pointer-events: none;
+}
+#ocn-admin-query {
+  min-width: 0;
+  padding-inline-start: 2.4rem;
+  min-height: 2.65rem;
+  border-radius: .6rem;
+  text-overflow: ellipsis;
+}
+#ocn-admin-search .ocn-search-popup {
+  position: absolute;
+  z-index: 1020;
+  inset-inline-end: 0;
+  top: calc(100% + .5rem);
+  width: min(32rem, 94vw);
+  max-height: min(64vh, 34rem);
+  max-height: min(64dvh, 34rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: var(--bs-body-bg);
+  border: 1px solid var(--bs-border-color);
+  border-radius: .65rem;
+  box-shadow: var(--bs-box-shadow);
+  overflow-wrap: anywhere;
+}
+#ocn-search-status:not(.visually-hidden) { padding: 1rem; }
+#ocn-search-results .ocn-search-heading {
+  padding: .55rem .875rem;
+  font-weight: 600;
+  background: var(--bs-tertiary-bg);
+  color: var(--bs-secondary-color);
+}
+#ocn-search-results a {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .875rem;
+  padding: .65rem .875rem;
+  min-height: 44px;
+  color: var(--bs-body-color);
+  text-decoration: none;
+}
+#ocn-search-results small {
+  color: var(--bs-secondary-color);
+  text-align: end;
+  max-width: 50%;
+}
+#ocn-search-results a:hover { background: var(--bs-tertiary-bg); }
+#ocn-search-results a[aria-selected="true"],
+#ocn-search-results a:focus-visible {
+  background: var(--bs-primary-bg-subtle);
+  box-shadow: inset 3px 0 var(--bs-link-color);
+}
+@media (min-width: 768px) {
+  #header:has(#ocn-admin-search) #nav-profile > .nav-link > span {
+    display: inline-block !important;
+    max-width: 12vw;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    vertical-align: middle;
+  }
+  #header:has(#ocn-admin-search) #nav-profile > .nav-link { white-space: nowrap; }
+}
+@media (min-width: 768px) and (max-width: 991.98px) {
+  #ocn-admin-search .ocn-search-popup {
+    inset-inline-start: 0;
+    inset-inline-end: auto;
+  }
+}
+@media (max-width: 767.98px) {
+  #ocn-admin-search {
+    position: static;
+    flex: 0 0 auto;
+    margin-inline: auto 0;
+  }
+  #ocn-admin-search .ocn-search-toggle,
+  #ocn-admin-search .ocn-search-close {
+    display: grid;
+    place-items: center;
+    width: 44px;
+    min-height: 44px;
+    padding: 0;
+    color: var(--bs-body-color);
+    font-size: 1.125rem;
+  }
+  #ocn-admin-search:not(.is-open) #ocn-search-panel { display: none; }
+  #ocn-search-panel {
+    position: absolute;
+    inset-inline: .5rem;
+    top: 100%;
+    z-index: 1020;
+    padding: .5rem;
+    background: var(--bs-body-bg);
+    border: 1px solid var(--bs-border-color);
+    border-radius: .6rem;
+    box-shadow: var(--bs-box-shadow);
+  }
+  #ocn-admin-query { font-size: 16px; min-height: 44px; }
+  #ocn-admin-search .ocn-search-popup {
+    position: static;
+    width: 100%;
+    max-height: min(52vh, 26rem);
+    max-height: min(52dvh, 26rem);
+    margin-top: .5rem;
+    box-shadow: none;
+  }
+  #ocn-search-results a { display: grid; gap: .125rem; }
+  #ocn-search-results small { max-width: none; text-align: start; }
+}
+@media (max-width: 460px) {
+  #header > .container-fluid:has(#ocn-admin-search) { padding-inline: .25rem !important; }
+  #header:has(#ocn-admin-search) #button-menu,
+  #header:has(#ocn-admin-search) .navbar-nav > li > .nav-link,
+  #ocn-admin-search .ocn-search-toggle {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    padding-inline: 0 !important;
+    margin-inline: 0;
+    width: min(11.9vw, 44px);
+    min-height: 44px;
+  }
+  #header:has(#ocn-admin-search) .navbar-nav > li > .dropdown-toggle::after { display: none; }
+  #header:has(#ocn-admin-search) #nav-notification .badge { inset-inline-end: 0; }
+}

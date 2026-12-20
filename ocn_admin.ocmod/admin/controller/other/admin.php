@@ -5,7 +5,15 @@ class Admin extends \Opencart\System\Engine\Controller {
 	private const ROUTE = 'extension/ocn_admin/other/admin';
 	private const VIEWS = ['product_list', 'category_list', 'product_form', 'category_form'];
 	private const GROUP = 'other_admin';
-	private const DEFAULTS = ['other_admin_status' => '1', 'other_admin_links' => '1', 'other_admin_titles' => '1', 'other_admin_counts' => '1'];
+	private const DEFAULTS = [
+		'other_admin_status' => '1', 'other_admin_search' => '1', 'other_admin_tools' => '1',
+		'other_admin_forms' => '1', 'other_admin_links' => '1', 'other_admin_titles' => '1', 'other_admin_counts' => '1'
+	];
+	private const EXTRA_EVENTS = [
+		'toolbar' => ['common/header', 'toolbar'],
+		'product_editor' => ['catalog/product_form', 'forms'],
+		'category_editor' => ['catalog/category_form', 'forms']
+	];
 	private const HISTORY_KIND = 'admin';
 	private const HISTORY_SOURCE = ['type' => 'setting', 'group' => self::GROUP, 'stores' => false];
 
@@ -82,6 +90,63 @@ class Admin extends \Opencart\System\Engine\Controller {
 		$data['footer'] = $this->load->controller('common/footer');
 
 		$this->response->setOutput($this->load->view('extension/ocn_admin/other/admin', $data));
+	}
+
+	public function search(): void {
+		$this->toolbar('search');
+	}
+
+	public function maintenance(): void {
+		$this->toolbar('maintenance');
+	}
+
+	public function cache(): void {
+		$this->toolbar('cache');
+	}
+
+	private function toolbar(string $action): void {
+		$this->response->addHeader('Content-Type: application/json');
+		$this->response->addHeader('Cache-Control: no-store');
+		$this->load->language('extension/ocn_admin/event/tools');
+		$token = $this->session->data['user_token'] ?? '';
+		$feature = $action === 'search' ? 'search' : 'tools';
+		$permission = ['maintenance' => 'setting/setting', 'cache' => 'common/developer'][$action] ?? '';
+		$result = ['error' => $this->language->get('ocn_tools_permission')];
+
+		if ($this->user->isLogged() && $token && $token === ($this->request->get['user_token'] ?? null)
+			&& ($this->request->server['REQUEST_METHOD'] ?? '') === 'POST'
+			&& $this->config->get('other_admin_status') && $this->config->get('other_admin_' . $feature)
+			&& $this->user->hasPermission('access', self::ROUTE)
+			&& (!$permission || ($this->user->hasPermission('access', $permission) && $this->user->hasPermission('modify', $permission)))) {
+			$post = $this->request->post;
+			try {
+				if ($action === 'search') {
+					$this->load->model('extension/ocn_admin/search');
+					$query = is_string($post['q'] ?? null) ? trim($post['q']) : '';
+					$result = ['results' => $this->model_extension_ocn_admin_search->find($query)];
+				} elseif ($action === 'cache' && ($post['clear'] ?? '') === '1') {
+					$this->load->model('extension/ocn_admin/tools');
+					$count = $this->model_extension_ocn_admin_tools->clear();
+					$result = ['success' => sprintf($this->language->get('ocn_tools_cleared'), $count), 'files' => $count];
+				} elseif ($action === 'maintenance' && in_array($post['expected'] ?? null, ['0', '1'], true)
+					&& in_array($post['enabled'] ?? null, ['0', '1'], true) && $post['enabled'] !== $post['expected']) {
+					$this->load->model('extension/ocn_admin/tools');
+					$active = $this->model_extension_ocn_admin_tools->maintenance((bool)$post['expected'], (bool)$post['enabled']);
+					$result = ['success' => $this->language->get($active ? 'ocn_tools_enabled' : 'ocn_tools_disabled'), 'maintenance' => $active];
+				}
+			} catch (\Throwable $e) {
+				$key = in_array($e->getMessage(), ['stale', 'unsupported'], true) ? $e->getMessage() : 'error';
+				$result = ['error' => $this->language->get('ocn_tools_' . $key)];
+				if ($action === 'maintenance' && $key === 'stale') {
+					$this->load->model('setting/setting');
+					$result['maintenance'] = (bool)$this->model_setting_setting->getValue('config_maintenance');
+				}
+				if ($key === 'error') {
+					$this->log->write('OCN Admin ' . $action . ' ' . get_class($e) . ' ' . basename($e->getFile()) . ' ' . $e->getLine());
+				}
+			}
+		}
+		$this->response->setOutput(json_encode($result, JSON_INVALID_UTF8_SUBSTITUTE));
 	}
 
 	private function canEditXml(): bool {
@@ -198,8 +263,8 @@ class Admin extends \Opencart\System\Engine\Controller {
 		$this->model_extension_ocn_admin_kit_settings_history->handle(self::HISTORY_KIND, self::HISTORY_SOURCE + [
 			// A restored copy must pass the same checks as the form.
 			'validate' => function(array $data, int $id): array {
-				// A backup created before category counters were introduced.
-				$data += ['other_admin_counts' => '1'];
+				// Backups made before these options were added.
+				$data += array_intersect_key(self::DEFAULTS, array_flip(['other_admin_counts', 'other_admin_search', 'other_admin_tools', 'other_admin_forms']));
 				foreach (self::DEFAULTS as $key => $default) {
 					if (!in_array($data[$key] ?? null, ['0', '1'], true)) {
 						return [$this->language->get('error_restore')];
@@ -235,6 +300,9 @@ class Admin extends \Opencart\System\Engine\Controller {
 			$this->model_setting_event->deleteEventByCode('ocn_admin_counts');
 			$this->model_setting_event->deleteEventByCode('ocn_admin_menu_counts');
 			$this->model_setting_event->deleteEventByCode('ocn_admin_appearance');
+			foreach (array_keys(self::EXTRA_EVENTS) as $suffix) {
+				$this->model_setting_event->deleteEventByCode('ocn_admin_' . $suffix);
+			}
 
 			foreach (self::VIEWS as $view) {
 				$this->model_setting_event->deleteEventByCode('ocn_admin_' . $view);
@@ -247,6 +315,20 @@ class Admin extends \Opencart\System\Engine\Controller {
 
 	private function setup(): void {
 		$this->load->model('setting/event');
+
+		foreach (self::EXTRA_EVENTS as $suffix => [$view, $handler]) {
+			$code = 'ocn_admin_' . $suffix;
+			if (!$this->model_setting_event->getEventByCode($code)) {
+				$this->model_setting_event->addEvent([
+					'code'        => $code,
+					'description' => 'OCN Admin: ' . $view . ' ' . $handler,
+					'trigger'     => 'admin/view/' . $view . '/after',
+					'action'      => 'extension/ocn_admin/event/' . $handler,
+					'status'      => 1,
+					'sort_order'  => 950
+				]);
+			}
+		}
 
 		if (!$this->model_setting_event->getEventByCode('ocn_admin_appearance')) {
 			$this->model_setting_event->addEvent([
