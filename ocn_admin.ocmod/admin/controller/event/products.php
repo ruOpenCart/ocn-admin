@@ -124,6 +124,8 @@ class Products extends \Opencart\System\Engine\Controller {
 		}
 
 		$form = substr($output, $start, $end - $start);
+		// In some Russian language packs text_to is translated for an email recipient.
+		$form = str_replace('placeholder="Кому"', 'placeholder="До"', $form);
 		$form = str_replace('<form id="form-filter">', '<form id="form-filter" data-ocn-products data-error="' . $text('error') . '" data-choose="' . $text('choose') . '" data-range="' . $text('range') . '">', $form);
 		$form = str_replace('<div class="text-end">', $checks . '<div class="text-end">', $form);
 		$after = str_replace('class="col col-lg-9 col-md-12"', 'class="col-12 ocn-products-list"', substr($output, $end));
