@@ -148,13 +148,16 @@
       const rows = comparison.querySelector('tbody')
       const diff = comparison.querySelector('[data-diff]')
       const warning = comparison.querySelector('[data-warning]')
+      const headings = [...comparison.querySelectorAll('thead th')].map(th => th.textContent)
       for (const operation of data.operations) {
         const row = document.createElement('tr')
         for (const key of ['file', 'line', 'matches', 'changes', 'status']) {
           let display = operation[key]
           if (key === 'status' && Object.hasOwn(comparison.dataset, display)) display = comparison.dataset[display]
           if (key === 'line' && !display) display = '—'
-          row.append(element('td', display))
+          const cell = element('td', display)
+          cell.dataset.label = headings[row.cells.length]
+          row.append(cell)
         }
         rows.append(row)
       }

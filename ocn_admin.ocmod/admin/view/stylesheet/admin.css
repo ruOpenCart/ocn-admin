@@ -49,6 +49,20 @@
   margin: .5rem 0 0; white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 4; font-size: .95rem;
 }
 @media (max-width: 767px) {
+  #ocn-xml [data-comparison] thead {
+    position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%);
+  }
+  #ocn-xml [data-comparison] :is(table, tbody) { display: block; margin: 0; }
+  #ocn-xml [data-comparison] tbody tr {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); margin-bottom: .5rem;
+    border: 1px solid var(--bs-border-color); border-radius: .5rem; overflow: hidden;
+  }
+  #ocn-xml [data-comparison] td { padding: .4rem .6rem; border: 0; }
+  #ocn-xml [data-comparison] td:first-child { grid-column: 1 / -1; min-width: 0; }
+  #ocn-xml [data-comparison] td:not(:first-child)::before {
+    content: attr(data-label); display: block; font-weight: 600;
+  }
+  #ocn-xml .ocn-xml-change h4 { font-size: .875rem; }
   #ocn-xml .ocn-xml-tools select { flex-basis: 100%; }
   #ocn-xml .ocn-xml-tools > .btn, #ocn-xml .modal-footer .btn { flex: 1 1 auto; min-height: 44px; }
   #ocn-xml .ocn-xml-tools label { display: inline-flex; align-items: center; justify-content: center; }
