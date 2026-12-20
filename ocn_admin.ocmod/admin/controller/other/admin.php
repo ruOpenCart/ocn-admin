@@ -5,7 +5,7 @@ class Admin extends \Opencart\System\Engine\Controller {
 	private const ROUTE = 'extension/ocn_admin/other/admin';
 	private const VIEWS = ['product_list', 'category_list', 'product_form', 'category_form'];
 	private const GROUP = 'other_admin';
-	private const DEFAULTS = ['other_admin_status' => '1', 'other_admin_links' => '1', 'other_admin_titles' => '1'];
+	private const DEFAULTS = ['other_admin_status' => '1', 'other_admin_links' => '1', 'other_admin_titles' => '1', 'other_admin_counts' => '1'];
 	private const HISTORY_KIND = 'admin';
 	private const HISTORY_SOURCE = ['type' => 'setting', 'group' => self::GROUP, 'stores' => false];
 
@@ -198,6 +198,8 @@ class Admin extends \Opencart\System\Engine\Controller {
 		$this->model_extension_ocn_admin_kit_settings_history->handle(self::HISTORY_KIND, self::HISTORY_SOURCE + [
 			// A restored copy must pass the same checks as the form.
 			'validate' => function(array $data, int $id): array {
+				// A backup created before category counters were introduced.
+				$data += ['other_admin_counts' => '1'];
 				foreach (self::DEFAULTS as $key => $default) {
 					if (!in_array($data[$key] ?? null, ['0', '1'], true)) {
 						return [$this->language->get('error_restore')];
@@ -230,6 +232,7 @@ class Admin extends \Opencart\System\Engine\Controller {
 	public function uninstall(): void {
 		if ($this->user->hasPermission('modify', 'extension/other')) {
 			$this->load->model('setting/event');
+			$this->model_setting_event->deleteEventByCode('ocn_admin_counts');
 
 			foreach (self::VIEWS as $view) {
 				$this->model_setting_event->deleteEventByCode('ocn_admin_' . $view);
@@ -242,6 +245,17 @@ class Admin extends \Opencart\System\Engine\Controller {
 
 	private function setup(): void {
 		$this->load->model('setting/event');
+
+		if (!$this->model_setting_event->getEventByCode('ocn_admin_counts')) {
+			$this->model_setting_event->addEvent([
+				'code'        => 'ocn_admin_counts',
+				'description' => 'OCN Admin: storefront category counts',
+				'trigger'     => 'catalog/model/catalog/product.getTotalProducts/before',
+				'action'      => 'extension/ocn_admin/event/counts',
+				'status'      => 1,
+				'sort_order'  => 900
+			]);
+		}
 
 		foreach (self::VIEWS as $view) {
 			$code = 'ocn_admin_' . $view;
@@ -260,8 +274,9 @@ class Admin extends \Opencart\System\Engine\Controller {
 
 		$this->load->model('setting/setting');
 
-		if (!$this->model_setting_setting->getSetting(self::GROUP, 0)) {
-			$this->model_setting_setting->editSetting(self::GROUP, self::DEFAULTS, 0);
+		$settings = $this->model_setting_setting->getSetting(self::GROUP, 0);
+		if (array_diff_key(self::DEFAULTS, $settings)) {
+			$this->model_setting_setting->editSetting(self::GROUP, $settings + self::DEFAULTS, 0);
 		}
 	}
 }

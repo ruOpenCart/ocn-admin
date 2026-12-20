@@ -1,0 +1,100 @@
+<?php
+// Run in the OpenCart checkout with PHP CLI and pdo_sqlite. No live store required.
+use Opencart\System\Engine;
+
+const DB_PREFIX = 'test_';
+$core = dirname(__DIR__, 3) . '/upload';
+foreach (['registry', 'config', 'controller', 'model', 'action', 'factory', 'event', 'proxy', 'loader'] as $file) {
+	require "$core/system/engine/$file.php";
+}
+require "$core/catalog/model/catalog/product.php";
+require __DIR__ . '/../ocn_admin.ocmod/catalog/controller/event/counts.php';
+require __DIR__ . '/../ocn_admin.ocmod/catalog/model/catalog/counts.php';
+
+function check(bool $ok, string $message): void {
+	if (!$ok) {
+		throw new RuntimeException($message);
+	}
+}
+
+function requestRegistry(object $db): Engine\Registry {
+	$r = new Engine\Registry();
+	$r->db = $db;
+	$r->config = new Engine\Config();
+	$r->config->set('application', 'Catalog');
+	$r->config->set('config_language_id', 1);
+	$r->config->set('config_store_id', 0);
+	$r->config->set('config_product_count', 1);
+	$r->config->set('other_admin_status', 1);
+	$r->config->set('other_admin_counts', 1);
+	$r->factory = new Engine\Factory($r);
+	$r->event = new Engine\Event($r);
+	$r->event->register('model/catalog/product.getTotalProducts/before', new Engine\Action('extension/ocn_admin/event/counts'));
+	$r->load = new Engine\Loader($r);
+	$r->load->model('catalog/product');
+
+	return $r;
+}
+
+$db = new class {
+	public PDO $pdo;
+	public int $queries = 0;
+
+	public function query(string $sql): object {
+		$this->queries++;
+		$rows = $this->pdo->query($sql)->fetchAll(PDO::FETCH_ASSOC);
+
+		return (object)['rows' => $rows, 'row' => $rows[0] ?? []];
+	}
+};
+$db->pdo = new PDO('sqlite::memory:');
+$db->pdo->sqliteCreateFunction('NOW', fn() => '2025-01-01', 0);
+$db->pdo->exec("
+	CREATE TABLE test_category_to_store(category_id INT, store_id INT);
+	INSERT INTO test_category_to_store VALUES (1,0),(1,1),(2,0),(3,1),(4,0);
+	CREATE TABLE test_category_path(category_id INT, path_id INT);
+	INSERT INTO test_category_path VALUES (1,1),(2,1),(2,2),(3,1),(3,3),(4,4);
+	CREATE TABLE test_product(product_id INT, status INT, date_available TEXT, manufacturer_id INT);
+	INSERT INTO test_product VALUES (1,1,'2020',1),(2,1,'2020',2),(3,0,'2020',1),(4,1,'2030',1),(5,1,'2020',1),(6,1,'2020',1);
+	CREATE TABLE test_product_to_category(product_id INT, category_id INT);
+	INSERT INTO test_product_to_category VALUES (1,1),(1,2),(2,2),(3,2),(4,2),(5,3),(6,1);
+	CREATE TABLE test_product_to_store(product_id INT, store_id INT);
+	INSERT INTO test_product_to_store VALUES (1,0),(2,0),(3,0),(4,0),(5,0),(5,1),(6,1);
+	CREATE TABLE test_product_description(product_id INT, language_id INT);
+	INSERT INTO test_product_description VALUES (1,1),(2,1),(2,2),(3,1),(4,1),(5,1),(6,1);
+");
+
+$r = requestRegistry($db);
+$native = new Opencart\Catalog\Model\Catalog\Product($r);
+$menu = ['filter_category_id' => '1', 'filter_sub_category' => true];
+
+foreach ([[0, 1], [0, 2], [1, 1]] as [$store, $language]) {
+	$r->config->set('config_store_id', $store);
+	$r->config->set('config_language_id', $language);
+	$start = $db->queries;
+	foreach ([true, false] as $subtree) {
+		foreach (['1', 2, 3, 4, 99] as $id) {
+			$data = ['filter_category_id' => $id, 'filter_sub_category' => $subtree];
+			$expected = $native->getTotalProducts($data);
+			check($r->model_catalog_product->getTotalProducts($data) === $expected, "Mismatch for $store/$language/$id/$subtree");
+		}
+	}
+	check($db->queries - $start === 11, 'Expected ten reference queries and one batch');
+}
+
+$r->config->set('config_store_id', 0);
+$start = $db->queries;
+check($r->model_catalog_product->getTotalProducts($menu + ['filter_manufacturer_id' => 1]) === 1, 'Manufacturer filter ignored');
+foreach (['config_product_count', 'other_admin_status', 'other_admin_counts'] as $key) {
+	$r->config->set($key, 0);
+	check($r->model_catalog_product->getTotalProducts($menu) === 2, "Incorrect total with $key disabled");
+	$r->config->set($key, 1);
+}
+check($db->queries - $start === 4, 'Filtered or disabled request bypassed native model');
+$route = 'extension/vendor/catalog/product.getTotalProducts';
+$args = [$menu];
+$r->event->trigger('model/catalog/product.getTotalProducts/before', [&$route, &$args]);
+check($route === 'extension/vendor/catalog/product.getTotalProducts', 'Another extension was overridden');
+$db->pdo->exec('UPDATE test_product SET status = 0 WHERE product_id = 1');
+check(requestRegistry($db)->model_catalog_product->getTotalProducts($menu) === 1, 'Stale count across requests');
+echo "OK: category totals, one batch per store/language, filters, switches, route and request isolation\n";
