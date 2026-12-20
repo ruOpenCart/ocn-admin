@@ -1,0 +1,62 @@
+#form-filter[data-ocn-products] {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: .875rem 1rem;
+  align-items: end;
+}
+#form-filter[data-ocn-products] > .mb-3 {
+  min-width: 0;
+  margin-bottom: 0 !important;
+  position: relative;
+}
+#form-filter[data-ocn-products] .dropdown-menu {
+  width: 100%;
+  max-height: 16rem;
+  overflow: auto;
+}
+#form-filter[data-ocn-products] .dropdown-item {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+#form-filter[data-ocn-products] .ocn-products-missing {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .25rem 1.25rem;
+  grid-column: 1 / -1;
+  border-top: 1px solid var(--bs-border-color);
+  padding-top: .65rem;
+}
+#form-filter[data-ocn-products] .ocn-products-missing label {
+  display: flex;
+  gap: .5rem;
+  align-items: center;
+  cursor: pointer;
+  min-height: 2rem;
+}
+#form-filter[data-ocn-products] .form-check-input { margin: 0; }
+#form-filter[data-ocn-products] .form-text { flex-basis: 100%; }
+#form-filter[data-ocn-products] > .text-end { grid-column: 4; grid-row: 2; }
+.ocn-products-list, .ocn-products-list .card-body { min-width: 0; }
+.ocn-products-list .card-body[aria-busy="true"] { opacity: .65; }
+.ocn-products-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  margin-block-end: .875rem;
+  gap: .5rem;
+}
+.ocn-products-list .pagination { flex-wrap: wrap; margin: 0; }
+.ocn-products-list .table-responsive { margin-bottom: .75rem; }
+@media (max-width: 1199.98px) {
+  #form-filter[data-ocn-products] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #form-filter[data-ocn-products] > .text-end { grid-column: 2; grid-row: 4; }
+}
+@media (max-width: 575.98px) {
+  #form-filter[data-ocn-products] { grid-template-columns: minmax(0, 1fr); }
+  #form-filter[data-ocn-products] > .text-end { grid-column: auto; grid-row: auto; }
+  #form-filter[data-ocn-products] :is(.btn,.form-control,.form-select,.ocn-products-missing label) { min-height: 44px; }
+  #form-filter[data-ocn-products] .row { --bs-gutter-x: .5rem; }
+  .ocn-products-list .pagination a { min-height: 40px; display: grid; align-items: center; }
+}

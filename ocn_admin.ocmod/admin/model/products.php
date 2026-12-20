@@ -1,0 +1,88 @@
+<?php
+namespace Opencart\Admin\Model\Extension\OcnAdmin;
+
+/**
+ * Only the product list with missing-data filters uses this query. Apply all
+ * predicates before LIMIT and share the same WHERE clause with the pager.
+ */
+class Products extends \Opencart\System\Engine\Model {
+	public function getProducts(array $data): array {
+		$sorts = ['pd.name', 'p.model', 'p.price', 'p.quantity', 'p.status', 'p.sort_order'];
+		$sort = in_array($data['sort'] ?? '', $sorts, true) ? $data['sort'] : 'pd.name';
+		$order = ($data['order'] ?? '') === 'DESC' ? 'DESC' : 'ASC';
+		$offset = max(0, (int)$data['start']);
+		$limit = (int)$data['limit'] > 0 ? (int)$data['limit'] : 20;
+
+		$rows = $this->db->query("SELECT p.*, pd.*" . $this->source($data) . " ORDER BY $sort $order, p.product_id $order LIMIT $offset, $limit")->rows;
+
+		foreach ($rows as &$row) {
+			$row['variant'] = $row['variant'] ? json_decode($row['variant'], true) : [];
+			$row['override'] = $row['override'] ? json_decode($row['override'], true) : [];
+		}
+
+		return $rows;
+	}
+
+	public function getTotalProducts(array $data): int {
+		return (int)$this->db->query("SELECT COUNT(*) AS total" . $this->source($data))->row['total'];
+	}
+
+	private function source(array $data): string {
+		$p = DB_PREFIX;
+		$language = (int)$this->config->get('config_language_id');
+		$sql = " FROM `{$p}product` p JOIN `{$p}product_description` pd ON pd.product_id = p.product_id WHERE pd.language_id = $language";
+
+		if (!empty($data['filter_master_id'])) {
+			$sql .= " AND p.master_id = " . (int)$data['filter_master_id'];
+		}
+
+		$names = [];
+		foreach (array_filter(preg_split('/\s+/', trim((string)$data['filter_name']))) as $word) {
+			$names[] = "LCASE(pd.name) LIKE '%" . $this->db->escape(oc_strtolower($word)) . "%'";
+		}
+		if ($names) {
+			$join = $this->config->get('config_product_search_admin') === 'and' ? ' AND ' : ' OR ';
+			$sql .= " AND (" . implode($join, $names) . ")";
+		}
+
+		if (!empty($data['filter_model'])) {
+			$model = $this->db->escape(oc_strtolower($data['filter_model']) . '%');
+			$sql .= " AND (LCASE(p.model) LIKE '$model' OR EXISTS (SELECT 1 FROM `{$p}product_code` pc
+				WHERE pc.product_id = p.product_id AND LCASE(pc.`value`) LIKE '$model'))";
+		}
+
+		if (isset($data['filter_category_id']) && $data['filter_category_id'] !== '') {
+			$sql .= " AND EXISTS (SELECT 1 FROM `{$p}product_to_category` c WHERE c.product_id = p.product_id AND c.category_id = " . (int)$data['filter_category_id'] . ")";
+		}
+
+		foreach (['manufacturer_id' => 'manufacturer_id =', 'status' => 'status =', 'price_from' => 'price >=',
+			'price_to' => 'price <=', 'quantity_from' => 'quantity >=', 'quantity_to' => 'quantity <='] as $key => $predicate) {
+			$value = $data['filter_' . $key] ?? '';
+
+			if ($value !== '') {
+				$sql .= ' AND p.' . $predicate . ' ' . (str_starts_with($key, 'price_') ? (float)$value : (int)$value);
+			}
+		}
+
+		if (!empty($data['filter_no_image'])) {
+			$sql .= " AND (p.image IS NULL OR TRIM(p.image) IN ('', 'no_image.png'))";
+		}
+
+		if (!empty($data['filter_no_description'])) {
+			// CKEditor can store an empty paragraph as literal or HTML-encoded markup.
+			$description = "LOWER(COALESCE(pd.description, ''))";
+			foreach (['&amp;' => '&', '&lt;' => '<', '&gt;' => '>', '&nbsp;' => '', '<p>' => '', '</p>' => '', '<br>' => '', '<br />' => '', '<br/>' => ''] as $from => $to) {
+				$description = "REPLACE($description, '$from', '$to')";
+			}
+			$sql .= " AND $description NOT REGEXP '[^[:space:]]'";
+		}
+
+		if (!empty($data['filter_no_seo'])) {
+			$sql .= " AND EXISTS (SELECT 1 FROM `{$p}product_to_store` ps WHERE ps.product_id = p.product_id
+				AND NOT EXISTS (SELECT 1 FROM `{$p}seo_url` u WHERE u.`key` = 'product_id' AND u.`value` = CAST(p.product_id AS BINARY)
+					AND u.store_id = ps.store_id AND u.language_id = $language AND TRIM(u.keyword) <> ''))";
+		}
+
+		return $sql;
+	}
+}

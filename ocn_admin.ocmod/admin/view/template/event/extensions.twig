@@ -1,0 +1,19 @@
+<div id="ocn-extension-search" class="row g-2 align-items-center my-3" role="search" aria-label="{{ ocn_ext_title }}">
+  <div class="col-12 col-md">
+    <div class="input-group">
+      <span class="input-group-text"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i></span>
+      <input type="search" class="form-control" placeholder="{{ ocn_ext_title }}" aria-label="{{ ocn_ext_title }}" autocomplete="off"/>
+    </div>
+  </div>
+  <div class="col-12 col-md-auto">
+    <select class="form-select" aria-label="{{ ocn_ext_status }}">
+      <option value="">{{ ocn_ext_all }}</option>
+      <option value="installed">{{ ocn_ext_installed }}</option>
+      <option value="available">{{ ocn_ext_available }}</option>
+    </select>
+  </div>
+  <div class="col-auto"><button type="button" class="btn btn-outline-secondary">{{ ocn_ext_reset }}</button></div>
+  <output class="col-auto text-body-secondary" aria-live="polite" data-label="{{ ocn_ext_found }}"></output>
+  <div class="col-12" hidden><div class="alert alert-info my-1">{{ ocn_ext_empty }}</div></div>
+</div>
+<script defer src="../extension/ocn_admin/admin/view/javascript/extensions.js?v={{ revision }}"></script>

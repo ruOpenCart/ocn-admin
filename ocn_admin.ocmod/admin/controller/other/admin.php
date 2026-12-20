@@ -8,14 +8,42 @@ class Admin extends \Opencart\System\Engine\Controller {
 	private const DEFAULTS = [
 		'other_admin_status' => '1', 'other_admin_search' => '1', 'other_admin_tools' => '1',
 		'other_admin_filemanager' => '1',
+		'other_admin_health' => '1', 'other_admin_lists' => '1',
+		'other_admin_extensions' => '1', 'other_admin_telephone' => '1',
 		'other_admin_translit' => '0', 'other_admin_separator' => '-',
 		'other_admin_forms' => '1', 'other_admin_links' => '1', 'other_admin_titles' => '1', 'other_admin_counts' => '1'
 	];
 	private const EXTRA_EVENTS = [
-		'filemanager' => ['common/filemanager', 'filemanager'],
-		'toolbar' => ['common/header', 'toolbar'],
-		'product_editor' => ['catalog/product_form', 'forms'],
-		'category_editor' => ['catalog/category_form', 'forms']
+		'filemanager' => ['admin/view/common/filemanager/after', 'filemanager'],
+		'toolbar' => ['admin/view/common/header/after', 'toolbar'],
+		'product_editor' => ['admin/view/catalog/product_form/after', 'forms'],
+		'category_editor' => ['admin/view/catalog/category_form/after', 'forms'],
+		'health' => ['admin/view/common/dashboard/after', 'health'],
+		'php' => ['admin/view/common/footer/before', 'health.footer'],
+		'product_info' => ['admin/view/catalog/product_list/after', 'columns'],
+		'order_info' => ['admin/view/sale/order_list/after', 'columns'],
+		'extensions' => ['admin/view/marketplace/extension/after', 'extensions'],
+		'phone_ui' => ['admin/view/setting/setting/after', 'telephone'],
+		'phone_save' => ['admin/controller/setting/setting.save/before', 'telephone.save'],
+		'phone_0' => ['catalog/controller/account/register/before', 'telephone'],
+		'phone_1' => ['catalog/controller/account/register.register/before', 'telephone'],
+		'phone_2' => ['catalog/controller/account/edit/before', 'telephone'],
+		'phone_3' => ['catalog/controller/account/edit.save/before', 'telephone'],
+		'phone_4' => ['catalog/controller/account/returns.add/before', 'telephone'],
+		'phone_5' => ['catalog/controller/account/returns.save/before', 'telephone'],
+		'phone_6' => ['catalog/controller/checkout/register/before', 'telephone'],
+		'phone_7' => ['catalog/controller/checkout/register.save/before', 'telephone'],
+		'phone_8' => ['catalog/controller/api/customer/before', 'telephone'],
+		'products_rows' => ['admin/model/catalog/product.getProducts/before', 'products.filter'],
+		'products_total' => ['admin/model/catalog/product.getTotalProducts/before', 'products.filter'],
+		'products' => ['admin/view/catalog/product/after', 'products'],
+		'products_table' => ['admin/view/catalog/product_list/after', 'products'],
+		'products_back' => ['admin/view/catalog/product_form/before', 'products.form'],
+		'orders_rows' => ['admin/model/sale/order.getOrders/before', 'orders.filter'],
+		'orders_total' => ['admin/model/sale/order.getTotalOrders/before', 'orders.filter'],
+		'orders' => ['admin/view/sale/order/after', 'orders'],
+		'orders_table' => ['admin/view/sale/order_list/after', 'orders'],
+		'orders_back' => ['admin/view/sale/order_info/before', 'orders.back'],
 	];
 	private const HISTORY_KIND = 'admin';
 	private const HISTORY_SOURCE = ['type' => 'setting', 'group' => self::GROUP, 'stores' => false];
@@ -331,7 +359,7 @@ class Admin extends \Opencart\System\Engine\Controller {
 
 		foreach (self::DEFAULTS as $key => $default) {
 			$field = substr($key, strlen(self::GROUP) + 1);
-			$value = $this->request->post[$field] ?? (in_array($field, ['separator', 'translit'], true) ? ($this->config->get($key) ?? $default) : null);
+			$value = $this->request->post[$field] ?? (in_array($field, ['separator', 'translit', 'health', 'lists', 'extensions', 'telephone'], true) ? ($this->config->get($key) ?? $default) : null);
 
 			if (!in_array($value, $field === 'separator' ? ['-', '_'] : ['0', '1'], true)) {
 				$json['error']['warning'] ??= $this->language->get('error_request');
@@ -363,7 +391,7 @@ class Admin extends \Opencart\System\Engine\Controller {
 			// A restored copy must pass the same checks as the form.
 			'validate' => function(array $data, int $id): array {
 				// Backups made before these options were added.
-				$data += array_intersect_key(self::DEFAULTS, array_flip(['other_admin_counts', 'other_admin_search', 'other_admin_tools', 'other_admin_forms', 'other_admin_filemanager', 'other_admin_translit', 'other_admin_separator']));
+				$data += array_diff_key(self::DEFAULTS, array_flip(['other_admin_status', 'other_admin_links', 'other_admin_titles']));
 				foreach (self::DEFAULTS as $key => $default) {
 					if (!in_array($data[$key] ?? null, $key === 'other_admin_separator' ? ['-', '_'] : ['0', '1'], true)) {
 						return [$this->language->get('error_restore')];
@@ -415,16 +443,16 @@ class Admin extends \Opencart\System\Engine\Controller {
 	private function setup(): void {
 		$this->load->model('setting/event');
 
-		foreach (self::EXTRA_EVENTS as $suffix => [$view, $handler]) {
+		foreach (self::EXTRA_EVENTS as $suffix => [$trigger, $handler]) {
 			$code = 'ocn_admin_' . $suffix;
 			if (!$this->model_setting_event->getEventByCode($code)) {
 				$this->model_setting_event->addEvent([
 					'code'        => $code,
-					'description' => 'OCN Admin: ' . $view . ' ' . $handler,
-					'trigger'     => 'admin/view/' . $view . '/after',
+					'description' => 'OCN Admin: ' . $trigger . ' ' . $handler,
+					'trigger'     => $trigger,
 					'action'      => 'extension/ocn_admin/event/' . $handler,
 					'status'      => 1,
-					'sort_order'  => 950
+					'sort_order'  => in_array($handler, ['products', 'orders'], true) ? 30 : 950
 				]);
 			}
 		}

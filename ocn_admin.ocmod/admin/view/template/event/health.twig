@@ -1,0 +1,29 @@
+<details id="ocn-health">
+  <summary>
+    <span class="ocn-health-title"><i class="fa-solid fa-heart-pulse" aria-hidden="true"></i> {{ title|escape }}</span>
+    <span class="ocn-health-versions">OpenCart {{ version|escape }} · PHP {{ php|escape }} · {{ database|escape }}</span>
+    <span class="ocn-health-count{% if warnings %} ocn-health-warning{% endif %}">
+      <i class="fa-solid {{ warnings ? 'fa-triangle-exclamation' : 'fa-circle-check' }}" aria-hidden="true"></i> {{ summary|escape }}
+    </span>
+    <i class="fa-solid fa-chevron-down" aria-hidden="true"></i>
+  </summary>
+  <div class="ocn-health-groups">
+    {% for name, rows in groups %}
+      <section>
+        <h2>{{ name|escape }}</h2>
+        <dl>
+          {% for row in rows %}
+            <div{% if row.warning %} class="ocn-health-warning"{% endif %}>
+              <dt>{{ row.label|escape }}</dt>
+              <dd>{% if row.warning %}<i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> {% endif %}{{ row.value|escape }}</dd>
+            </div>
+          {% endfor %}
+        </dl>
+      </section>
+    {% endfor %}
+  </div>
+  <div class="ocn-health-footer">
+    <span>{{ note|escape }}</span>
+    {% for label, url in links %}<a href="{{ url|escape }}">{{ label|escape }}</a>{% endfor %}
+  </div>
+</details>

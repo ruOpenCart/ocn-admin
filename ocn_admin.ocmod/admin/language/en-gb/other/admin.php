@@ -1,4 +1,12 @@
 <?php
+$_['entry_health'] = 'System health';
+$_['help_health'] = 'Dashboard summary and recommendations for administrators who can edit store settings.';
+$_['entry_lists'] = 'Enhanced product and order lists';
+$_['help_lists'] = 'Filters above the table, additional search criteria and top pagination.';
+$_['entry_extensions'] = 'Extension search';
+$_['help_extensions'] = 'Find names, codes and instances within the selected type. Filter by installation status.';
+$_['entry_telephone'] = 'Check the telephone requirement';
+$_['help_telephone'] = 'A hidden telephone field is optional during registration and checkout. Saving store settings clears the incompatible requirement.';
 $_['heading_title']      = 'OCN: Admin';
 $_['text_extension']     = 'Extensions';
 $_['text_edit']          = 'OCN: Admin settings';
