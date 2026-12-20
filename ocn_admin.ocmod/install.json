@@ -1,10 +1,10 @@
 {
   "name": "OCN: Admin",
-  "description": "Ссылки на витрину и названия редактируемых товаров и категорий в панели управления OpenCart.",
+  "description": "Поиск и быстрые действия в админке OpenCart 4.1, фильтры товаров и заказов, менеджер изображений с WebP, сводка состояния системы и редактор OCMOD.",
   "code": "ocn_admin",
-  "version": "1.0.0-beta.1",
+  "version": "1.0.0",
   "author": "OCN",
-  "link": "",
+  "link": "https://github.com/ruOpenCart/ocn-admin",
   "compatibility": {
     "opencart_min": "4.1.0.4",
     "opencart_tested": ["4.1.0.4"],
