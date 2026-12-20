@@ -99,6 +99,28 @@ try {
 	imagejpeg($image, $source);
 	check($upload('demo.jpeg') === 'demo.jpeg', 'JPEG');
 	if (function_exists('imagewebp') && function_exists('imagecreatefromwebp')) {
+		// Batch preview returns bytes without changing the source. Include both
+		// byte orders of the orientation tag even when PHP EXIF is not loaded.
+		$jpeg = file_get_contents($base . 'demo.jpeg');
+		foreach (['II' => 'vVv', 'MM' => 'nNn'] as $order => $format) {
+			foreach ([1, 6] as $orientation) {
+				$tiff = $order . pack($format, 42, 8, 1) . pack($order === 'II' ? 'vvVvvV' : 'nnNnnN', 274, 3, 1, $orientation, 0, 0);
+				$exif = "Exif\0\0" . $tiff;
+				$fixture = substr($jpeg, 0, 2) . "\xff\xe1" . pack('n', strlen($exif) + 2) . $exif . substr($jpeg, 2);
+				$file = $base . 'orientation.jpg';
+				file_put_contents($file, $fixture);
+				if ($orientation === 1) {
+					$encoded = $media->encodeWebp($file);
+					check(strlen($encoded) < strlen($fixture) && getimagesizefromstring($encoded)[2] === IMAGETYPE_WEBP, 'WebP preview');
+				} else {
+					rejects(fn() => $media->encodeWebp($file), 'error_unsupported');
+				}
+				check(file_get_contents($file) === $fixture, 'Preview modified its source');
+			}
+		}
+		$animation = $base . 'animated.png';
+		file_put_contents($animation, substr_replace($png, pack('N', 8) . 'acTL' . pack('NNN', 2, 0, 0), 33, 0));
+		rejects(fn() => $media->encodeWebp($animation), 'error_animation');
 		check($upload('photo.JPEG', true, true) === 'photo.webp', 'JPEG conversion');
 		$previous = file_get_contents($base . 'photo.webp');
 		file_put_contents($source, $png);
