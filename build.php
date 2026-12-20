@@ -111,6 +111,7 @@ foreach (array_merge([
 	'admin/model/other/media.php',
 	'admin/model/other/files.php',
 	'admin/model/other/organizer.php',
+	'admin/model/other/trash.php',
 	'admin/model/other/references.php',
 	'admin/view/template/other/filemanager.twig',
 	'admin/language/en-gb/other/filemanager.php',

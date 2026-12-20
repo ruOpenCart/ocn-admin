@@ -149,7 +149,67 @@
 }
 #modal-image.ocn-fm .ocn-fm-location { justify-content: space-between; margin: .4rem 0; }
 #modal-image.ocn-fm .ocn-fm-location label { margin: 0; cursor: pointer; min-height: 2rem; }
-#modal-image.ocn-fm .ocn-fm-location [data-fm="breadcrumbs"] { margin: 0; }
+#modal-image.ocn-fm .ocn-fm-location [data-fm="breadcrumbs"] { margin: 0 auto 0 0; flex: 1 1 12rem; }
+#modal-image.ocn-fm [data-fm="mode"] {
+  width: auto;
+  max-width: 100%;
+  color: var(--fm-accent);
+  font-weight: 600;
+  appearance: auto;
+  background-image: none;
+  padding-inline: .7rem;
+}
+#modal-image.ocn-fm:is([data-mode="trash"], [data-mode="duplicates"], [data-mode="webp"]) :is(.ocn-fm-create, .ocn-fm-upload, .ocn-fm-unused),
+#modal-image.ocn-fm:is([data-mode="trash"], [data-mode="webp"]) :is(.ocn-fm-hint, .ocn-fm-manage, [data-fm="select"]),
+#modal-image.ocn-fm:not([data-mode="trash"]) [data-fm="restore"],
+#modal-image.ocn-fm:not([data-can-manage="1"]) :is([data-fm="restore"], [data-fm="duplicates"], [data-fm="batch"], [data-fm="batch-review"]),
+#modal-image.ocn-fm:not([data-can-webp="1"]) :is([data-fm="batch"], [data-fm="batch-review"]),
+#modal-image.ocn-fm:has([data-fm="batch-review"]:not([hidden])) :is([data-fm="batch"], [data-fm="items"], .modal-footer),
+#modal-image.ocn-fm:has([data-fm="review"]:not([hidden])) [data-fm="duplicates"] { display: none; }
+#modal-image.ocn-fm :is([data-fm="duplicates"], [data-fm="batch"]) {
+  padding: .6rem .85rem;
+  margin-bottom: .75rem;
+  background: var(--fm-panel);
+  color: var(--fm-muted);
+  border-radius: .65rem;
+}
+#modal-image.ocn-fm [data-fm="batch"], #modal-image.ocn-fm [data-fm="batch"] label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .6rem;
+  color: var(--fm-text);
+  justify-content: space-between;
+}
+#modal-image.ocn-fm [data-fm="batch"] label { cursor: pointer; margin: 0; min-height: 2.5rem; }
+#modal-image.ocn-fm [data-fm="batch-results"] {
+  max-height: 40vh;
+  overflow: auto;
+  background: var(--fm-bg);
+  border: 1px solid var(--fm-border);
+  border-radius: .55rem;
+}
+#modal-image.ocn-fm .ocn-fm-batch-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: baseline;
+  padding: .65rem .8rem;
+  gap: .35rem 1rem;
+}
+#modal-image.ocn-fm .ocn-fm-batch-row + .ocn-fm-batch-row { border-top: 1px solid var(--fm-border); }
+#modal-image.ocn-fm .ocn-fm-batch-row small { text-align: end; color: var(--fm-accent); font-variant-numeric: tabular-nums; }
+#modal-image.ocn-fm .ocn-fm-batch-row.is-error small { color: var(--fm-danger); }
+#modal-image.ocn-fm [data-fm="batch-total"] { flex: 1 1 12rem; font-weight: 600; }
+#modal-image.ocn-fm[data-mode="webp"] .ocn-fm-item:not(.active)::after {
+  content: "";
+  position: absolute;
+  inset: .6rem .6rem auto auto;
+  border: 1px solid var(--fm-muted);
+  background: var(--fm-bg);
+  width: 1.5rem;
+  height: 1.5rem;
+  border-radius: 50%;
+}
 #modal-image.ocn-fm .ocn-fm-separator select {
   width: auto;
   padding: .2rem .65rem;
@@ -179,7 +239,16 @@
 #modal-image.ocn-fm .ocn-fm-change dt { color: var(--fm-muted); font-weight: 400; }
 #modal-image.ocn-fm .ocn-fm-change dd { margin: .1rem 0 .75rem; font-weight: 600; }
 #modal-image.ocn-fm .ocn-fm-change dl { margin-bottom: .75rem; }
-#modal-image.ocn-fm .ocn-fm-actions { justify-content: flex-end; margin-top: 1rem; }
+#modal-image.ocn-fm .ocn-fm-actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  justify-content: flex-end;
+  padding-block: .75rem;
+  margin-block: .25rem -.7rem;
+  background: var(--fm-panel);
+  border-top: 1px solid var(--fm-border);
+}
 #modal-image.ocn-fm [data-fm="large"] {
   width: 100%;
   height: clamp(14rem, 43vh, 32rem);
@@ -188,8 +257,10 @@
   background: repeating-conic-gradient(var(--fm-check) 0 25%, var(--fm-bg) 0 50%) 0 / 22px 22px;
 }
 #modal-image.ocn-fm [data-fm="blocked"] { color: var(--fm-danger); font-weight: 600; }
-#modal-image.ocn-fm [data-mode="remove"] .ocn-fm-moving,
-#modal-image.ocn-fm [data-mode="move"] .ocn-fm-removing,
+#modal-image.ocn-fm [data-fm="review"]:not([data-mode="move"]) .ocn-fm-moving,
+#modal-image.ocn-fm [data-fm="review"]:not([data-mode="remove"]) .ocn-fm-removing,
+#modal-image.ocn-fm [data-fm="review"]:not([data-mode="restore"]) .ocn-fm-restoring,
+#modal-image.ocn-fm [data-mode="restore"] .ocn-fm-current,
 #modal-image.ocn-fm [data-fm="blocked"]:not([hidden]) + .ocn-fm-removing,
 #modal-image.ocn-fm .ocn-fm-main:has([data-fm="review"]:not([hidden])) :is(.ocn-fm-upload, [data-fm="items"]),
 #modal-image.ocn-fm:has([data-fm="review"]:not([hidden])) .modal-footer { display: none; }
@@ -297,6 +368,8 @@
   #modal-image.ocn-fm .modal-dialog { height: calc(100% - 2rem); margin-block: 1rem; }
   #modal-image.ocn-fm :is(.modal-header, .modal-footer) { padding-block: .5rem; }
   #modal-image.ocn-fm .ocn-fm-main { padding-block: .75rem; }
+  #modal-image.ocn-fm [data-fm="batch-results"] { max-height: min(40vh, max(8rem, 100vh - 28rem)); }
+  #modal-image.ocn-fm [data-fm="large"] { height: clamp(12rem, 40vh, 20rem); }
 }
 @media (max-width: 767px) {
   #modal-image.ocn-fm .modal-dialog { height: 100vh; height: 100dvh; margin: 0; max-width: 100%; }
@@ -319,7 +392,14 @@
   #modal-image.ocn-fm .ocn-fm-pages { flex: 1 1 100%; justify-content: space-between; }
   #modal-image.ocn-fm [data-fm="selected"] { flex: 1 1 0; }
   #modal-image.ocn-fm .modal-footer:has([data-fm="selected"]:empty) :is([data-fm="select"], .ocn-fm-manage) { display: none; }
-  #modal-image.ocn-fm .ocn-fm-location { gap: 0 .75rem; }
+  #modal-image.ocn-fm .ocn-fm-location { gap: .25rem .5rem; }
+  #modal-image.ocn-fm .ocn-fm-location [data-fm="breadcrumbs"] { flex-basis: 100%; }
+  #modal-image.ocn-fm [data-fm="mode"] { flex: 1 1 10rem; }
+  #modal-image.ocn-fm .ocn-fm-batch-row { grid-template-columns: minmax(0, 1fr); }
+  #modal-image.ocn-fm .ocn-fm-batch-row small { text-align: start; }
+  #modal-image.ocn-fm [data-fm="batch-results"] { max-height: 34dvh; }
+  #modal-image.ocn-fm [data-fm="batch-total"] { flex-basis: 100%; }
+  #modal-image.ocn-fm [data-fm="batch-preview"] { flex: 1 1 auto; }
   #modal-image.ocn-fm .ocn-fm-location label { min-height: 2.6rem; }
   #modal-image.ocn-fm .ocn-fm-fields, #modal-image.ocn-fm [data-fm="review"] { grid-template-columns: minmax(0, 1fr); gap: .85rem; }
   #modal-image.ocn-fm [data-fm="large"] { height: clamp(9rem, 26vh, 18rem); }

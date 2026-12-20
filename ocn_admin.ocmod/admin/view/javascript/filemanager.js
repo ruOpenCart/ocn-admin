@@ -37,6 +37,12 @@
     let uploadRequest
     let review = null
     let committing = false
+    let mode = ''
+    const choices = new Map()
+    let approved = []
+    let converted = false
+    const cancelText = ui['batch-cancel'].textContent
+    const size = bytes => (Number(bytes) / 1024).toLocaleString(undefined, {maximumFractionDigits: 1}) + ' ' + data.bytes
     const lifetime = new AbortController()
 
     function url() {
@@ -62,12 +68,21 @@
       }
       ui.selected.textContent = item?.path || ''
       ui.select.textContent = item?.type === 'directory' ? data.open : data.select
-      ui.select.disabled = !item || writing || (item.type !== 'directory' && !target && !data.ckeditor)
-      ui.delete.disabled = ui.move.disabled = !canManage || item?.type !== 'image' || writing
+      buttons()
+    }
+
+    function buttons() {
+      const special = mode === 'trash' || mode === 'webp'
+      ui.select.disabled = special || !selection || writing || (selection.type !== 'directory' && !target && !data.ckeditor)
+      ui.delete.disabled = ui.move.disabled = special || !canManage || selection?.type !== 'image' || writing
+      ui.restore.hidden = mode !== 'trash'
+      ui.restore.disabled = mode !== 'trash' || !canManage || !selection?.id || writing
     }
 
     function accept() {
       if (!selection || writing || reading) return
+      if (mode === 'webp') return
+      if (mode === 'trash') return restore()
       if (selection.type === 'directory') return navigate(selection.path)
       if (!valid(selection.path)) return message(data.error, 'danger')
       if (data.ckeditor) {
@@ -182,11 +197,25 @@
       name.className = 'ocn-fm-name'
       name.textContent = item.name
       button.append(picture, name)
-      if (search) {
+      if (search || mode) {
         const path = document.createElement('small')
         path.className = 'ocn-fm-path'
-        path.textContent = parent(item.path) || data.root
+        const details = [parent(item.path) || data.root]
+        if (mode === 'duplicates') details.push(data.group + ' ' + item.group)
+        if (mode === 'trash') details.push(data.deleted + ' ' + item.deleted)
+        if (mode && Number.isFinite(item.bytes)) details.push(size(item.bytes))
+        path.textContent = details.join(' · ')
         button.append(path)
+      }
+      if (mode === 'webp') {
+        choices.set(item.path, {item, button, checked: false})
+        button.addEventListener('click', () => {
+          if (writing || reading || !ui['batch-review'].hidden) return
+          const choice = choices.get(item.path)
+          choice.checked = !choice.checked
+          markBatch()
+        })
+        return button
       }
       button.addEventListener('click', () => {
         if (!writing && !reading) select(item, button)
@@ -219,6 +248,7 @@
       ui.drop.scrollTop = 0
       const index = items.findIndex(item => item.path === preferred)
       select(items[index], buttons[index])
+      if (mode === 'webp') markBatch()
       if (index >= 0) buttons[index].scrollIntoView({block: 'nearest'})
       if (result.truncated) message(data.truncated, 'warning')
       else message(items.length ? '' : result.unused ? data.unusedEmpty : data.empty)
@@ -229,16 +259,26 @@
       reading?.abort()
       reading = null
       ui.items.removeAttribute('aria-busy')
-      ui.create.disabled = ui.upload.disabled = !canModify
+      ui.create.disabled = ui.upload.disabled = !canModify || !!mode
     }
 
     async function load(path = directory, number = 1, preferred = '') {
       if (closed || writing) return false
       stopRead()
+      mode = canManage && ['trash', 'duplicates', 'webp'].includes(ui.mode.value) ? ui.mode.value : ''
+      if (mode === 'webp' && data.canWebp !== '1') mode = ''
+      data.mode = ui.mode.value = mode
+      if (mode) ui.unused.checked = false
+      ui.unused.disabled = !canManage || !!mode
+      ui.duplicates.hidden = mode !== 'duplicates'
+      ui.batch.hidden = mode !== 'webp'
+      choices.clear()
+      clearBatch()
       const controller = new AbortController()
       reading = controller
       const search = ui.search.value.trim()
       const link = url()
+      if (mode) link.searchParams.set('mode', mode)
       const unused = canManage && ui.unused.checked
       if (unused) link.searchParams.set('unused', '1')
       for (const [name, value] of Object.entries({directory: path, search, page: number, limit: ui.limit.value, preferred})) {
@@ -252,13 +292,13 @@
         const response = await fetch(link, {cache: 'no-store', signal: controller.signal})
         const result = await response.json()
         if (controller !== reading || closed) return false
-        if (result.error && path && !unused) {
+        if (result.error && path && !unused && !mode) {
           ui.search.value = ''
           const ok = await load('')
           if (ok) message(result.error, 'warning')
           return false
         }
-        if (!response.ok || result.error || (unused && !result.unused) || !Array.isArray(result.items) || !Array.isArray(result.tree)) {
+        if (!response.ok || result.error || (mode && result.mode !== mode) || (unused && !result.unused) || !Array.isArray(result.items) || !Array.isArray(result.tree)) {
           ui.items.replaceChildren()
           message(result.error || data.error, 'danger')
           return false
@@ -266,13 +306,16 @@
         render(result, search, preferred)
         return true
       } catch {
-        if (controller === reading && !closed) message(data.error, 'danger')
+        if (controller === reading && !closed) {
+          ui.items.replaceChildren()
+          message(data.error, 'danger')
+        }
         return false
       } finally {
         if (controller === reading) {
           reading = null
           ui.items.removeAttribute('aria-busy')
-          ui.create.disabled = ui.upload.disabled = !canModify
+          ui.create.disabled = ui.upload.disabled = !canModify || !!mode
         }
       }
     }
@@ -283,12 +326,13 @@
         ui.folder, ui.create, ui.name, ui.destination, ui.preview, ui.cancel, ui.back]) {
         element.disabled = value
       }
-      ui.unused.disabled = !canManage || value
+      ui.mode.disabled = !canManage || value
+      ui.unused.disabled = !canManage || !!mode || value
+      ui.create.disabled = ui.upload.disabled = !canModify || !!mode || value
       ui.webp.disabled = value || data.canWebp !== '1'
       ui.drop.classList.toggle('is-busy', value)
       if (keepSelection) {
-        ui.move.disabled = ui.delete.disabled = value
-        ui.select.disabled = value || (!target && !data.ckeditor)
+        buttons()
         ui.confirm.disabled = true
       } else select(null)
     }
@@ -303,7 +347,7 @@
     }
 
     async function createFolder() {
-      if (!canModify || writing || reading || closed) return
+      if (!canModify || mode || writing || reading || closed) return
       const body = form('folder')
       const folder = ui.folder.value.trim()
       if (!folder) return message(data.folderRequired, 'warning')
@@ -339,7 +383,7 @@
     }
 
     function manageable() {
-      return canManage && !closed && !writing && !reading && selection?.type === 'image' && valid(selection.path)
+      return canManage && mode !== 'trash' && mode !== 'webp' && !closed && !writing && !reading && selection?.type === 'image' && valid(selection.path)
     }
 
     function edit(reset = true) {
@@ -482,7 +526,170 @@
       }
     }
 
+    function restore() {
+      if (!canManage || mode !== 'trash' || !selection?.id || !valid(selection.path) || writing || reading || closed) return
+      dismiss()
+      const draft = {mode: 'restore', id: selection.id, path: selection.path}
+      review = draft
+      ui.review.dataset.mode = 'restore'
+      ui.source.textContent = selection.path
+      ui.blocked.hidden = true
+      ui.confirm.textContent = data.confirmRestore
+      ui.large.alt = selection.name
+      ui.large.onload = () => {
+        if (review === draft && !closed) ui.confirm.disabled = false
+      }
+      ui.large.onerror = () => {
+        if (review === draft && !closed) message(data.imageError, 'danger')
+      }
+      ui.large.src = selection.href || selection.thumb
+      ui.review.hidden = false
+      ui.review.scrollIntoView({block: 'nearest'})
+      ui.back.focus({preventScroll: true})
+    }
+
+    async function confirmRestore() {
+      if (!canManage || mode !== 'trash' || ui.confirm.disabled || !review?.id || review.id !== selection?.id ||
+          review.path !== selection.path || closed || writing || reading) return
+      const body = new FormData()
+      body.set('action', 'restore')
+      body.set('id', review.id)
+      stopRead()
+      committing = true
+      busy(true, true)
+      message(data.loading)
+      let result
+      try {
+        result = await post(body)
+        if (!result.success) throw new Error(data.error)
+      } catch (error) {
+        message(error.message || data.error, 'danger')
+        return
+      } finally {
+        committing = false
+        busy(false, true)
+        dismiss()
+      }
+      if (await load(directory, page)) message(result.success, 'success')
+    }
+
+    function markBatch() {
+      let count = 0
+      for (const {button, checked} of choices.values()) {
+        button.setAttribute('aria-pressed', String(checked))
+        button.classList.toggle('active', checked)
+        if (checked) count++
+      }
+      const all = ui['batch-all']
+      all.disabled = writing || !choices.size
+      all.indeterminate = count > 0 && count < choices.size
+      all.checked = count > 0 && count === choices.size
+      ui['batch-preview'].disabled = writing || !count
+      if (mode === 'webp') ui.selected.textContent = count + ' / ' + choices.size
+    }
+
+    function clearBatch() {
+      approved = []
+      converted = false
+      ui['batch-review'].hidden = true
+      ui['batch-results'].replaceChildren()
+      ui['batch-total'].textContent = ''
+      ui['batch-confirm'].disabled = true
+      ui['batch-cancel'].textContent = cancelText
+      markBatch()
+    }
+
+    function batchRow(item, detail, error = false) {
+      const row = document.createElement('div')
+      row.className = 'ocn-fm-batch-row' + (error ? ' is-error' : '')
+      const path = document.createElement('span')
+      path.textContent = item.path
+      const result = document.createElement('small')
+      result.textContent = detail
+      row.append(path, result)
+      ui['batch-results'].append(row)
+    }
+
+    // Capture each server ticket together with its source and proposed destination.
+    // Only the confirmed, eligible files from this page may reach the second pass.
+    async function batch(apply) {
+      if (!canManage || mode !== 'webp' || closed || writing || reading) return
+      if (apply ? ui['batch-confirm'].disabled : !ui['batch-review'].hidden) return
+      const queue = apply ? approved : [...choices.values()].filter(choice => choice.checked)
+      if (!queue.length) return
+      stopRead()
+      approved = []
+      committing = apply
+      busy(true)
+      markBatch()
+      ui['batch-confirm'].disabled = ui['batch-cancel'].disabled = true
+      ui['batch-results'].replaceChildren()
+      ui['batch-review'].hidden = false
+      ui['batch-review'].scrollIntoView({block: 'nearest'})
+      message()
+      let count = 0
+      let savings = 0
+      let references = 0
+      try {
+        for (const [index, entry] of queue.entries()) {
+          if (closed || !modal.isConnected) return
+          const {item} = entry
+          ui['batch-total'].textContent = (apply ? data.converting : data.checking) + ' ' + (index + 1) + ' / ' + queue.length
+          const body = new FormData()
+          body.set('path', item.path)
+          body.set('action', apply ? 'webp' : 'preview')
+          if (apply) body.set('ticket', entry.ticket)
+          else body.set('mode', 'webp')
+          try {
+            const result = await post(body)
+            if (closed) return
+            if (apply) {
+              if (!result.success || result.new_path !== entry.next) throw new Error(data.error)
+              let detail = result.new_path + ' · ' + size(entry.saved)
+              try { updateForms(item, result) } catch { detail += ' · ' + data.formWarning }
+              savings += entry.saved
+              references += entry.refs
+              batchRow(item, detail)
+            } else {
+              if (result.path !== item.path) throw new Error(data.error)
+              const refs = Number(result.references)
+              if (result.blocked || !result.ticket) {
+                batchRow(item, data.skipped + ' · ' + data.refs + ' ' + refs, true)
+                continue
+              }
+              const saved = result.bytes - result.new_bytes
+              if (result.blocked !== false || !valid(result.new_path) || !Number.isFinite(saved) || !Number.isFinite(refs)) {
+                throw new Error(data.error)
+              }
+              approved.push({item, saved, refs, next: result.new_path, ticket: result.ticket})
+              savings += saved
+              references += refs
+              batchRow(item, result.new_path + ' · ' + size(result.bytes) + ' → ' + size(result.new_bytes) +
+                ' · ' + data.saved + ' ' + size(saved) + ' · ' + data.refs + ' ' + refs)
+            }
+            count++
+          } catch (error) {
+            batchRow(item, error.message || data.error, true)
+          }
+        }
+      } finally {
+        committing = false
+        busy(false)
+        ui['batch-cancel'].disabled = false
+      }
+      if (closed) return
+      converted = apply
+      ui['batch-total'].textContent = data.done + ' ' + count + ' / ' + queue.length + ' · ' +
+        data.saved + ' ' + size(savings) + ' · ' + data.refs + ' ' + references
+      ui['batch-confirm'].disabled = !approved.length
+      ui['batch-confirm'].hidden = apply || !approved.length
+      ui['batch-cancel'].textContent = apply ? data.close : cancelText
+      ui['batch-cancel'].focus({preventScroll: true})
+      ui['batch-review'].scrollIntoView({block: 'nearest'})
+    }
+
     async function confirm() {
+      if (review?.mode === 'restore') return confirmRestore()
       if (!manageable() || !review?.ticket || ui.confirm.disabled || review.path !== selection.path) return
       const {body, mode, ticket, next} = review
       const old = selection
@@ -509,6 +716,7 @@
       if (mode === 'move') {
         try { updateForms(old, result) } catch { warning = true }
         ui.search.value = ''
+        ui.mode.value = ''
         ui.unused.checked = false
       }
       const ok = mode === 'move' ? await load(parent(next), 1, next) : await load(directory, page)
@@ -516,6 +724,21 @@
     }
 
     if (canManage) {
+      ui.mode.addEventListener('change', () => load())
+      ui.restore.addEventListener('click', restore)
+      ui['batch-all'].addEventListener('change', () => {
+        if (writing || reading || mode !== 'webp' || !ui['batch-review'].hidden) return
+        for (const choice of choices.values()) choice.checked = ui['batch-all'].checked
+        markBatch()
+      })
+      ui['batch-preview'].addEventListener('click', () => batch(false))
+      ui['batch-confirm'].addEventListener('click', () => batch(true))
+      ui['batch-cancel'].addEventListener('click', () => {
+        if (writing) return
+        if (converted) return load(directory, page)
+        clearBatch()
+        ui['batch-preview'].focus()
+      })
       ui.unused.addEventListener('change', () => load())
       ui.move.addEventListener('click', () => edit())
       ui.cancel.addEventListener('click', () => {
@@ -529,7 +752,8 @@
         if (review?.mode === 'move') edit(false)
         else {
           dismiss()
-          ui.delete.focus()
+          if (mode === 'trash') ui.restore.focus()
+          else ui.delete.focus()
         }
       })
     }
@@ -557,7 +781,7 @@
     }
 
     async function enqueue(files) {
-      if (closed || !canModify || writing || reading || !files.length) return
+      if (closed || !canModify || mode || writing || reading || !files.length) return
       stopRead()
       busy(true)
       ui.progress.max = files.length
@@ -602,6 +826,7 @@
     ui.search.addEventListener('input', () => {
       stopRead()
       select(null)
+      if (mode === 'webp') clearBatch()
       timer = setTimeout(() => load(), 300)
     })
     ui.search.addEventListener('keydown', event => {
@@ -629,7 +854,7 @@
 
     ui.drop.addEventListener('dragover', event => {
       event.preventDefault()
-      const ready = canModify && !reading && !writing
+      const ready = canModify && !mode && !reading && !writing
       event.dataTransfer.dropEffect = ready ? 'copy' : 'none'
       ui.drop.classList.toggle('is-dragging', ready)
     })
@@ -655,4 +880,5 @@
     load(directory, 1, current)
   }
   window.ocnFilemanager.hasReview = true
+  window.ocnFilemanager.hasBatch = true
 })()

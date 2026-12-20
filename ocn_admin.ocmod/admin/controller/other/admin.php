@@ -100,7 +100,6 @@ class Admin extends \Opencart\System\Engine\Controller {
 	}
 
 	public function files(): void {
-		$this->response->addHeader('Content-Type: application/json');
 		$this->response->addHeader('Cache-Control: no-store');
 		$this->load->language('extension/ocn_admin/other/filemanager');
 		$token = $this->session->data['user_token'] ?? '';
@@ -126,15 +125,47 @@ class Admin extends \Opencart\System\Engine\Controller {
 			$files = $this->model_extension_ocn_admin_other_files;
 			$action = $method === 'POST' ? $read('action') : '';
 			$unused = $read('unused') === '1';
-			$manage = in_array($action, ['preview', 'move', 'remove'], true);
-			if (($manage || $unused) && ($this->user->getGroupId() !== 1 || !$this->user->hasPermission('modify', self::ROUTE)
+			$mode = $read('mode');
+			$manage = in_array($action, ['preview', 'move', 'remove', 'webp', 'restore'], true);
+			if (($manage || $unused || $mode !== '') && ($this->user->getGroupId() !== 1 || !$this->user->hasPermission('modify', self::ROUTE)
 				|| !$this->user->hasPermission('modify', 'common/filemanager'))) {
 				throw new \RuntimeException('error_permission');
 			}
 			$translit = isset($params['translit']) ? $read('translit') === '1' : (bool)$this->config->get('other_admin_translit');
 			$separator = $read('separator') ?: ($this->config->get('other_admin_separator') ?: '-');
-			if ($method === 'GET') {
-				$result = $files->listing($directory, $read('search'), (int)$read('page'), (int)$read('limit'), $read('preferred'), $unused);
+			if ($method === 'GET' && in_array($mode, ['trash', 'thumbnail'], true)) {
+				$this->load->model('extension/ocn_admin/other/trash');
+				$trash = $this->model_extension_ocn_admin_other_trash;
+				if ($mode === 'thumbnail') {
+					$image = $trash->image($read('id'));
+					$content = @file_get_contents($image['file']);
+					if (!$content) {
+						throw new \RuntimeException('error_trash');
+					}
+					$this->response->addHeader('Content-Type: ' . $image['mime']);
+					$this->response->addHeader('X-Content-Type-Options: nosniff');
+					$this->response->setOutput($content);
+					return;
+				}
+				$result = $trash->listing($read('search'), (int)$read('page'), (int)$read('limit'));
+				foreach ($result['items'] as &$item) {
+					$item['href'] = $item['thumb'] = 'index.php?route=' . self::ROUTE . '.files&mode=thumbnail&id=' . rawurlencode($item['id']) . '&user_token=' . rawurlencode($token);
+				}
+				unset($item);
+			} elseif ($method === 'GET') {
+				$result = $files->listing($directory, $read('search'), (int)$read('page'), (int)$read('limit'), $read('preferred'), $unused, $mode);
+			} elseif ($action === 'restore') {
+				$this->load->model('extension/ocn_admin/other/trash');
+				$lock = @fopen(DIR_STORAGE . 'ocn_image.lock', 'c');
+				if (!$lock || !flock($lock, LOCK_EX | LOCK_NB)) {
+					throw new \RuntimeException('error_busy');
+				}
+				try {
+					$path = $this->model_extension_ocn_admin_other_trash->restore($read('id'));
+					$result = ['path' => $path, 'success' => $this->language->get('fm_success')];
+				} finally {
+					fclose($lock);
+				}
 			} elseif ($manage) {
 				$this->load->model('extension/ocn_admin/other/organizer');
 				$result = $this->model_extension_ocn_admin_other_organizer->process(
@@ -156,6 +187,7 @@ class Admin extends \Opencart\System\Engine\Controller {
 			$key = preg_match('/^error_[a-z_]+$/D', $e->getMessage()) ? $e->getMessage() : 'error_write';
 			$result = ['error' => $this->language->get('fm_' . $key)];
 		}
+		$this->response->addHeader('Content-Type: application/json');
 		$this->response->setOutput(json_encode($result, JSON_INVALID_UTF8_SUBSTITUTE));
 	}
 

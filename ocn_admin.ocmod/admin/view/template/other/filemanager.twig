@@ -3,7 +3,7 @@
      data-ckeditor="{{ ckeditor|escape('html_attr') }}" data-user-token="{{ user_token|escape('html_attr') }}"
      data-user-id="{{ user_id|escape('html_attr') }}" data-can-modify="{{ can_modify ? '1' : '0' }}" data-can-webp="{{ can_webp ? '1' : '0' }}"
      data-can-manage="{{ can_manage ? '1' : '0' }}"
-     {% for label in ['error', 'empty', 'loading', 'truncated', 'root', 'uploading', 'failed', 'complete', 'search_results', 'folder_required', 'open', 'select', 'name_required', 'confirm_move', 'confirm_remove', 'unused_empty', 'image_error', 'form_warning'] %}
+     {% for label in ['error', 'empty', 'loading', 'truncated', 'root', 'uploading', 'failed', 'complete', 'search_results', 'folder_required', 'open', 'select', 'name_required', 'confirm_move', 'confirm_remove', 'unused_empty', 'image_error', 'form_warning', 'confirm_restore', 'group', 'deleted', 'bytes', 'saved', 'refs', 'skipped', 'checking', 'converting', 'done', 'close'] %}
        data-{{ label|replace({'_': '-'}) }}="{{ _context['fm_' ~ label]|escape('html_attr') }}"
      {% endfor %}>
   <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable modal-fullscreen-md-down" id="filemanager">
@@ -38,7 +38,13 @@
           </div>
           <div class="ocn-fm-location">
             <div data-fm="breadcrumbs" role="navigation" aria-label="{{ fm_location|escape('html_attr') }}"></div>
-            <label{% if not can_manage %} hidden{% endif %}><input type="checkbox" class="form-check-input" data-fm="unused"/> {{ fm_unused|escape }}</label>
+            <label class="ocn-fm-unused"{% if not can_manage %} hidden{% endif %}><input type="checkbox" class="form-check-input" data-fm="unused"/> {{ fm_unused|escape }}</label>
+            <select data-fm="mode" class="form-select" aria-label="{{ fm_mode|escape('html_attr') }}"{% if not can_manage %} hidden{% endif %}>
+              <option value="">{{ fm_all|escape }}</option>
+              <option value="trash">{{ fm_trash|escape }}</option>
+              <option value="duplicates">{{ fm_duplicates|escape }}</option>
+              <option value="webp"{% if not can_webp %} disabled hidden{% endif %}>{{ fm_batch|escape }}</option>
+            </select>
           </div>
           <div class="ocn-fm-upload"{% if not can_modify %} hidden{% endif %}>
             <button class="btn btn-primary" type="button" data-fm="upload"><i class="fa-solid fa-arrow-up-from-bracket" aria-hidden="true"></i> {{ fm_upload|escape }}</button>
@@ -57,6 +63,20 @@
           </div>
           <progress data-fm="progress" aria-label="{{ fm_uploading|escape('html_attr') }}" hidden></progress>
           <div role="status" aria-live="polite" data-fm="message" hidden></div>
+          <p data-fm="duplicates" hidden>{{ fm_duplicates_hint|escape }}</p>
+          <div data-fm="batch" hidden>
+            <label><input type="checkbox" class="form-check-input" data-fm="batch-all"/> {{ fm_batch_all|escape }}</label>
+            <button type="button" class="btn btn-primary" data-fm="batch-preview" disabled>{{ fm_batch_preview|escape }}</button>
+          </div>
+          <section class="ocn-fm-change" data-fm="batch-review" aria-labelledby="ocn-fm-batch-title" hidden>
+            <h3 id="ocn-fm-batch-title">{{ fm_batch_title|escape }}</h3>
+            <div data-fm="batch-results" tabindex="0" role="region" aria-labelledby="ocn-fm-batch-title"></div>
+            <div class="ocn-fm-actions">
+              <span data-fm="batch-total" role="status"></span>
+              <button type="button" class="btn btn-light" data-fm="batch-cancel">{{ fm_cancel|escape }}</button>
+              <button type="button" class="btn btn-primary" data-fm="batch-confirm" disabled>{{ fm_batch_confirm|escape }}</button>
+            </div>
+          </section>
           <section class="ocn-fm-change" data-fm="edit" aria-labelledby="ocn-fm-edit-title" hidden>
             <h3 id="ocn-fm-edit-title">{{ fm_move|escape }}</h3>
             <div class="ocn-fm-fields">
@@ -81,17 +101,20 @@
               <h3 id="ocn-fm-review-title">
                 <span class="ocn-fm-moving">{{ fm_review_move|escape }}</span>
                 <span class="ocn-fm-removing">{{ fm_review_remove|escape }}</span>
+                <span class="ocn-fm-restoring">{{ fm_review_restore|escape }}</span>
               </h3>
               <dl>
-                <dt>{{ fm_source|escape }}</dt>
+                <dt class="ocn-fm-current">{{ fm_source|escape }}</dt>
+                <dt class="ocn-fm-restoring">{{ fm_restore_path|escape }}</dt>
                 <dd><span data-fm="source"></span></dd>
                 <dt class="ocn-fm-moving">{{ fm_result|escape }}</dt>
                 <dd class="ocn-fm-moving"><span data-fm="result"></span></dd>
-                <dt>{{ fm_references|escape }}</dt>
-                <dd><span data-fm="references"></span></dd>
+                <dt class="ocn-fm-current">{{ fm_references|escape }}</dt>
+                <dd class="ocn-fm-current"><span data-fm="references"></span></dd>
               </dl>
               <p role="alert" data-fm="blocked" hidden>{{ fm_error_used|escape }}</p>
               <p class="ocn-fm-removing">{{ fm_backup|escape }}</p>
+              <p class="ocn-fm-restoring">{{ fm_restore_hint|escape }}</p>
               <div class="ocn-fm-actions">
                 <button type="button" data-fm="back" class="btn btn-light">{{ fm_back|escape }}</button>
                 <button type="button" data-fm="confirm" class="btn btn-primary" disabled>{{ fm_confirm_move|escape }}</button>
@@ -109,6 +132,7 @@
         </div>
         <span data-fm="selected" aria-live="polite"></span>
         <span class="ocn-fm-hint">{{ fm_hint|escape }}</span>
+        <button class="btn btn-primary" type="button" data-fm="restore" disabled hidden><i class="fa-solid fa-rotate-left" aria-hidden="true"></i> {{ fm_restore|escape }}</button>
         <div class="ocn-fm-manage"{% if not can_manage %} hidden{% endif %}>
           <button class="btn btn-light" type="button" data-fm="move" title="{{ fm_move|escape('html_attr') }}" aria-label="{{ fm_move|escape('html_attr') }}" disabled><i class="fa-solid fa-pen-to-square" aria-hidden="true"></i> <span>{{ fm_move|escape }}</span></button>
           <button class="btn btn-outline-danger" type="button" data-fm="delete" disabled><i class="fa-solid fa-trash" aria-hidden="true"></i> {{ fm_delete|escape }}</button>
@@ -119,7 +143,7 @@
   </div>
   <script>
     (function (modal) {
-      if (window.ocnFilemanager && window.ocnFilemanager.hasReview) {
+      if (window.ocnFilemanager && window.ocnFilemanager.hasBatch) {
         window.ocnFilemanager(modal)
       } else {
         modal.querySelector('.modal-body').textContent = '{{ fm_reload|escape("js") }}'

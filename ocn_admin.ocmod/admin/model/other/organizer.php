@@ -10,7 +10,9 @@ class Organizer extends \Opencart\System\Engine\Model {
 	public function process(string $action, string $mode, string $path, string $destination, string $name, bool $translit, string $separator, string $ticket): array {
 		$preview = $action === 'preview';
 		$mode = $preview ? $mode : $action;
-		if (!in_array($mode, ['move', 'remove'], true) || !preg_match('~^(?!/)[^\\\\:\x00-\x1f]+\.(?:png|jpe?g|webp|gif|ico|svg)$~iD', $path)
+		$webp = $mode === 'webp';
+		if (!in_array($mode, ['move', 'remove', 'webp'], true) || !preg_match('~^(?!/)[^\\\\:\x00-\x1f]+\.(?:png|jpe?g|webp|gif|ico|svg)$~iD', $path)
+			|| ($mode === 'remove' && preg_match('/\.svg$/iD', $path))
 			|| basename($path)[0] === '.' || in_array($path, ['cart.png', 'profile-pic.png', 'opencart-logo.png', 'opencart.ico'], true)) {
 			throw new RuntimeException('error_used');
 		}
@@ -25,11 +27,19 @@ class Organizer extends \Opencart\System\Engine\Model {
 		}
 
 		$next = '';
+		$encoded = '';
 		if ($mode === 'move') {
 			$files->directory($destination);
 			$this->load->model('extension/ocn_admin/other/media');
 			$filename = $this->model_extension_ocn_admin_other_media->renamed($name, pathinfo($path, PATHINFO_EXTENSION), $translit, $separator);
 			$next = ($destination !== '' ? $destination . '/' : '') . $filename;
+		} elseif ($webp) {
+			if (!preg_match('/\.(?:png|jpe?g)$/iD', $path) || str_contains(basename($path, '.' . pathinfo($path, PATHINFO_EXTENSION)), '.')) {
+				throw new RuntimeException('error_unsupported');
+			}
+			$next = substr($path, 0, strrpos($path, '.')) . '.webp';
+		}
+		if ($next !== '') {
 			if (mb_strlen('catalog/' . $next, 'UTF-8') > 255) {
 				throw new RuntimeException('error_filename');
 			}
@@ -43,9 +53,13 @@ class Organizer extends \Opencart\System\Engine\Model {
 			throw new RuntimeException('error_stale');
 		}
 		$inspector = $this->model_extension_ocn_admin_other_references;
-		$signature = static fn(array $ref): string => hash('sha256', serialize([$path, $next, $hash, $ref['references'], $ref['fingerprint']]));
+		if ($webp) {
+			$this->load->model('extension/ocn_admin/other/media');
+			$encoded = $this->model_extension_ocn_admin_other_media->encodeWebp($source);
+		}
+		$signature = static fn(array $ref): string => hash('sha256', serialize([$mode, $path, $next, $hash, hash('sha256', $encoded), $ref['references'], $ref['fingerprint']]));
 		if ($preview) {
-			$ref = $inspector->inspect([$path], $next)[$path] ?? null;
+			$ref = $inspector->inspect([$path], $next, false, $webp)[$path] ?? null;
 			if (!$ref) {
 				throw new RuntimeException('error_scan');
 			}
@@ -53,13 +67,26 @@ class Organizer extends \Opencart\System\Engine\Model {
 			$ticket = '';
 			if (!$blocked) {
 				$ticket = bin2hex(random_bytes(24));
-				$this->session->data['ocn_image_review'] = [$ticket, $signature($ref), time() + 300, $this->user->getId()];
+				$review = [$ticket, $signature($ref), time() + ($webp ? 1800 : 300), $this->user->getId()];
+				if ($webp) {
+					$queue = $this->session->data['ocn_webp_reviews'] ?? [];
+					$queue[$ticket] = $review;
+					$this->session->data['ocn_webp_reviews'] = array_slice($queue, -100, null, true);
+				} else {
+					$this->session->data['ocn_image_review'] = $review;
+				}
 			}
-			return $this->image($path, $next) + ['blocked' => $blocked, 'references' => $ref['references'], 'ticket' => $ticket];
+			return $this->image($path, $next) + ['blocked' => $blocked, 'references' => $ref['references'], 'ticket' => $ticket,
+				'bytes' => filesize($source), 'new_bytes' => strlen($encoded)];
 		}
 
-		$review = $this->session->data['ocn_image_review'] ?? [];
-		unset($this->session->data['ocn_image_review']);
+		if ($webp) {
+			$review = $this->session->data['ocn_webp_reviews'][$ticket] ?? [];
+			unset($this->session->data['ocn_webp_reviews'][$ticket]);
+		} else {
+			$review = $this->session->data['ocn_image_review'] ?? [];
+			unset($this->session->data['ocn_image_review']);
+		}
 		if (!$review || !hash_equals($review[0], $ticket) || $review[2] < time() || $review[3] !== $this->user->getId()) {
 			throw new RuntimeException('error_stale');
 		}
@@ -71,10 +98,40 @@ class Organizer extends \Opencart\System\Engine\Model {
 		try {
 			// Publish a complete copy before changing links. Never overwrite a destination.
 			$copy = $next ? self::ROOT . $next : $this->backupPath($path, $hash);
+			$backup = '';
+			$copyHash = $webp ? hash('sha256', $encoded) : $hash;
 			try {
-				$this->copyExclusive($source, $copy, $hash);
+				if ($webp) {
+					$backup = $this->backupPath($path, $hash);
+					$this->copyExclusive($source, $backup, $hash);
+					$this->load->model('extension/ocn_admin/other/trash');
+					$this->model_extension_ocn_admin_other_trash->image(basename($backup));
+					$out = @fopen($copy, 'xb');
+					if (!$out) {
+						throw new RuntimeException('error_exists');
+					}
+					$written = @fwrite($out, $encoded);
+					fclose($out);
+					if ($written !== strlen($encoded) || @hash_file('sha256', $copy) !== $copyHash) {
+						@unlink($copy);
+						throw new RuntimeException('error_write');
+					}
+				} else {
+					$this->copyExclusive($source, $copy, $hash);
+					if (!$next) {
+						$this->load->model('extension/ocn_admin/other/trash');
+						$this->model_extension_ocn_admin_other_trash->image(basename($copy));
+					}
+				}
 			} catch (\Throwable $e) {
+				if ($backup) {
+					@unlink($backup);
+					@unlink($backup . '.json');
+				}
 				if (!$next) {
+					if (@hash_file('sha256', $copy) === $hash) {
+						@unlink($copy);
+					}
 					@unlink($copy . '.json');
 				}
 				throw $e;
@@ -82,7 +139,7 @@ class Organizer extends \Opencart\System\Engine\Model {
 			$committing = false;
 			try {
 				$this->db->query('START TRANSACTION');
-				$ref = $inspector->inspect([$path], $next, true)[$path] ?? null;
+				$ref = $inspector->inspect([$path], $next, true, $webp)[$path] ?? null;
 				if (!$ref || $ref['blocked'] || (!$next && $ref['references'])) {
 					throw new RuntimeException('error_used');
 				}
@@ -94,8 +151,12 @@ class Organizer extends \Opencart\System\Engine\Model {
 			} catch (\Throwable $e) {
 				$this->db->query('ROLLBACK');
 				// If COMMIT failed on the wire the database outcome is unknown. Preserve both copies.
-				if (!$committing && @hash_file('sha256', $copy) === $hash) {
+				if (!$committing && @hash_file('sha256', $copy) === $copyHash) {
 					@unlink($copy);
+					if ($backup) {
+						@unlink($backup);
+						@unlink($backup . '.json');
+					}
 					if (!$next) {
 						@unlink($copy . '.json');
 					}

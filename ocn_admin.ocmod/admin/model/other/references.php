@@ -15,7 +15,7 @@ class References extends \Opencart\System\Engine\Model {
 	 * One reference per matching column. Fingerprints describe the original values.
 	 * The caller owns the transaction and must roll it back on failure or a stale preview.
 	 */
-	public function inspect(array $paths, string $newPath = '', bool $apply = false): array {
+	public function inspect(array $paths, string $newPath = '', bool $apply = false, bool $batch = false): array {
 		if (!$paths) {
 			return [];
 		}
@@ -42,7 +42,9 @@ class References extends \Opencart\System\Engine\Model {
 					}
 					foreach ($this->matches($value, $index) as $path => $_) {
 						$results[$path]['references']++;
-						hash_update($hashes[$path], serialize([$table, $keys, $column, hash('sha256', $value)]));
+						// A previous file in the batch may already have changed this HTML field.
+						// Check the identities of the referring fields and reparse their current values.
+						hash_update($hashes[$path], serialize([$table, $keys, $column, $batch ? '' : hash('sha256', $value)]));
 						if ($newPath === '') {
 							continue;
 						}

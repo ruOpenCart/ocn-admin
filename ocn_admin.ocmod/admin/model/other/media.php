@@ -188,6 +188,100 @@ class Media extends \Opencart\System\Engine\Model {
 		return $name;
 	}
 
+	/** Encode a checked catalog file in memory. Preview writes nothing to the catalog. */
+	public function encodeWebp(string $source): string {
+		if (!function_exists('imagewebp') || !(imagetypes() & IMG_WEBP)) {
+			throw new RuntimeException('error_webp');
+		}
+		$size = filesize($source);
+		$info = @getimagesize($source);
+		$type = self::TYPES[strtolower(pathinfo($source, PATHINFO_EXTENSION))] ?? null;
+		if (!$size || !$info || $info[2] !== $type || !in_array($type, [IMAGETYPE_JPEG, IMAGETYPE_PNG], true)) {
+			throw new RuntimeException('error_unsupported');
+		}
+		if ($size > 16777216) {
+			throw new RuntimeException('error_memory');
+		}
+		$this->checkMemory($info[0], $info[1], $size, true);
+		if ($type === IMAGETYPE_PNG) {
+			$stream = fopen($source, 'rb');
+			try {
+				fseek($stream, 8);
+				while (strlen($header = fread($stream, 8)) === 8) {
+					$chunk = substr($header, 4);
+					if ($chunk === 'acTL') {
+						throw new RuntimeException('error_animation');
+					}
+					if ($chunk === 'eXIf') {
+						throw new RuntimeException('error_unsupported');
+					}
+					if ($chunk === 'IDAT') {
+						break;
+					}
+					fseek($stream, unpack('N', $header)[1] + 4, SEEK_CUR);
+				}
+			} finally {
+				fclose($stream);
+			}
+			$image = @imagecreatefrompng($source);
+		} else {
+			getimagesize($source, $markers);
+			if (!$this->upright($markers['APP1'] ?? '')) {
+				throw new RuntimeException('error_unsupported');
+			}
+			$image = @imagecreatefromjpeg($source);
+		}
+		if (!$image || !imagepalettetotruecolor($image)) {
+			throw new RuntimeException('error_webp');
+		}
+		imagealphablending($image, false);
+		imagesavealpha($image, true);
+		ob_start();
+		try {
+			$encoded = @imagewebp($image, null, 85) ? ob_get_contents() : '';
+		} finally {
+			ob_end_clean();
+		}
+		$check = @getimagesizefromstring($encoded);
+		if (!$check || $check[2] !== IMAGETYPE_WEBP || $check[0] !== $info[0] || $check[1] !== $info[1]) {
+			throw new RuntimeException('error_webp');
+		}
+		if (strlen($encoded) >= $size) {
+			throw new RuntimeException('error_larger');
+		}
+		return $encoded;
+	}
+
+	// GD ignores the orientation tag. Read IFD0 even when PHP has no EXIF extension.
+	private function upright(string $marker): bool {
+		if (!str_starts_with($marker, "Exif\0\0")) {
+			return true;
+		}
+		$tiff = substr($marker, 6);
+		$little = str_starts_with($tiff, "II\x2a\0");
+		if (strlen($tiff) < 10 || (!$little && !str_starts_with($tiff, "MM\0\x2a"))) {
+			return false;
+		}
+		$short = $little ? 'v' : 'n';
+		$long = $little ? 'V' : 'N';
+		$offset = unpack($long, $tiff, 4)[1];
+		if ($offset < 8 || $offset + 2 > strlen($tiff)) {
+			return false;
+		}
+		$count = unpack($short, $tiff, $offset)[1];
+		$offset += 2;
+		if ($offset + 12 * $count > strlen($tiff)) {
+			return false;
+		}
+		for ($i = 0; $i < $count; $i++, $offset += 12) {
+			if (unpack($short, $tiff, $offset)[1] === 0x112) {
+				return unpack($short, $tiff, $offset + 2)[1] === 3 && unpack($long, $tiff, $offset + 4)[1] === 1
+					&& unpack($short, $tiff, $offset + 8)[1] === 1;
+			}
+		}
+		return true;
+	}
+
 	private function checkMemory(int $width, int $height, int $size, bool $convert): void {
 		// Bound native GD allocations even when PHP's memory_limit is unlimited.
 		if ($width < 1 || $height < 1 || $width > 16383 || $height > 16383 || $width * $height > 32000000) {

@@ -39,8 +39,9 @@ class Files extends \Opencart\System\Engine\Model {
 		}
 	}
 
-	public function listing(string $directory, string $search, int $page, int $limit, string $preferred = '', bool $unused = false): array {
+	public function listing(string $directory, string $search, int $page, int $limit, string $preferred = '', bool $unused = false, string $mode = ''): array {
 		$this->directory($directory);
+		$special = $unused || in_array($mode, ['duplicates', 'webp'], true);
 		$limit = in_array($limit, [24, 48, 96], true) ? $limit : 24;
 		$tree = $folders = $images = [];
 		$truncated = false;
@@ -61,8 +62,8 @@ class Files extends \Opencart\System\Engine\Model {
 		while ($pending) {
 			$parent = array_pop($pending);
 			foreach ($this->children($parent) as $path => $name) {
-				if (($unused || $search !== '') && ++$scanned > self::SEARCH_LIMIT) {
-					if ($unused) {
+				if (($special || $search !== '') && ++$scanned > self::SEARCH_LIMIT) {
+					if ($special) {
 						throw new \RuntimeException('error_limit');
 					}
 					$truncated = true;
@@ -73,15 +74,18 @@ class Files extends \Opencart\System\Engine\Model {
 					if ($parent === $directory) {
 						$tree[] = compact('name', 'path');
 					}
-					if ($unused || $search !== '') {
+					if ($special || $search !== '') {
 						$pending[] = $path;
 					}
-					if ($match && !$unused) {
+					if ($match && !$special) {
 						$folders[] = $path;
 					}
-				} elseif ($match && preg_match('/\.(?:jpe?g|png|gif|webp|ico|svg)$/iD', $name) && is_file(self::ROOT . $path)) {
+				} elseif (($match || $mode === 'duplicates') && preg_match('/\.(?:jpe?g|png|gif|webp|ico|svg)$/iD', $name) && is_file(self::ROOT . $path)) {
+					if ($mode === 'webp' && (!preg_match('/\.(?:jpe?g|png)$/iD', $name) || in_array($path, ['cart.png', 'profile-pic.png', 'opencart-logo.png'], true))) {
+						continue;
+					}
 					$images[] = $path;
-					if ($unused && count($images) > 2000) {
+					if ($special && count($images) > 2000) {
 						throw new \RuntimeException('error_limit');
 					}
 				}
@@ -99,6 +103,39 @@ class Files extends \Opencart\System\Engine\Model {
 		}
 		natcasesort($folders);
 		natcasesort($images);
+		$groups = [];
+		if ($mode === 'duplicates') {
+			$sizes = $buckets = [];
+			$budget = 536870912;
+			foreach ($images as $path) {
+				$sizes[filesize(self::ROOT . $path)][] = $path;
+			}
+			foreach ($sizes as $bytes => $paths) {
+				if (!$bytes || count($paths) < 2) {
+					continue;
+				}
+				foreach ($paths as $path) {
+					$budget -= $bytes;
+					if ($budget < 0) {
+						throw new \RuntimeException('error_limit');
+					}
+					$hash = @hash_file('sha256', self::ROOT . $path);
+					if ($hash) {
+						$buckets[$hash][] = $path;
+					}
+				}
+			}
+			$images = [];
+			foreach ($buckets as $hash => $paths) {
+				if (count($paths) < 2 || ($search !== '' && !array_filter($paths, static fn($p) => mb_stripos(basename($p), $search) !== false))) {
+					continue;
+				}
+				foreach ($paths as $path) {
+					$groups[$path] = substr($hash, 0, 12);
+					$images[] = $path;
+				}
+			}
+		}
 		$paths = array_merge($folders, $images);
 		$total = count($paths);
 		if ($preferred !== '' && ($index = array_search($preferred, $paths, true)) !== false) {
@@ -128,8 +165,8 @@ class Files extends \Opencart\System\Engine\Model {
 					}
 				}
 			}
-			$items[] = compact('name', 'path', 'href', 'thumb') + ['type' => 'image'];
+			$items[] = compact('name', 'path', 'href', 'thumb') + ['type' => 'image', 'group' => $groups[$path] ?? '', 'bytes' => filesize(self::ROOT . $path)];
 		}
-		return compact('directory', 'tree', 'items', 'page', 'limit', 'total', 'truncated', 'unused');
+		return compact('directory', 'tree', 'items', 'page', 'limit', 'total', 'truncated', 'unused', 'mode');
 	}
 }
