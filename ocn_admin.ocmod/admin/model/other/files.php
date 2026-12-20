@@ -39,7 +39,7 @@ class Files extends \Opencart\System\Engine\Model {
 		}
 	}
 
-	public function listing(string $directory, string $search, int $page, int $limit, string $preferred = ''): array {
+	public function listing(string $directory, string $search, int $page, int $limit, string $preferred = '', bool $unused = false): array {
 		$this->directory($directory);
 		$limit = in_array($limit, [24, 48, 96], true) ? $limit : 24;
 		$tree = $folders = $images = [];
@@ -61,7 +61,10 @@ class Files extends \Opencart\System\Engine\Model {
 		while ($pending) {
 			$parent = array_pop($pending);
 			foreach ($this->children($parent) as $path => $name) {
-				if ($search !== '' && ++$scanned > self::SEARCH_LIMIT) {
+				if (($unused || $search !== '') && ++$scanned > self::SEARCH_LIMIT) {
+					if ($unused) {
+						throw new \RuntimeException('error_limit');
+					}
 					$truncated = true;
 					break 2;
 				}
@@ -70,19 +73,30 @@ class Files extends \Opencart\System\Engine\Model {
 					if ($parent === $directory) {
 						$tree[] = compact('name', 'path');
 					}
-					if ($search !== '') {
+					if ($unused || $search !== '') {
 						$pending[] = $path;
 					}
-					if ($match) {
+					if ($match && !$unused) {
 						$folders[] = $path;
 					}
 				} elseif ($match && preg_match('/\.(?:jpe?g|png|gif|webp|ico|svg)$/iD', $name) && is_file(self::ROOT . $path)) {
 					$images[] = $path;
+					if ($unused && count($images) > 2000) {
+						throw new \RuntimeException('error_limit');
+					}
 				}
 			}
 		}
 
 		usort($tree, static fn(array $a, array $b): int => strnatcasecmp($a['path'], $b['path']));
+		if ($unused && $images) {
+			$this->load->model('extension/ocn_admin/other/references');
+			$refs = $this->model_extension_ocn_admin_other_references->inspect($images);
+			$images = array_filter($images, static fn(string $path): bool =>
+				isset($refs[$path]) && $refs[$path]['references'] === 0 && !$refs[$path]['blocked']
+				&& !in_array($path, ['cart.png', 'profile-pic.png', 'opencart-logo.png', 'opencart.ico'], true)
+			);
+		}
 		natcasesort($folders);
 		natcasesort($images);
 		$paths = array_merge($folders, $images);
@@ -116,6 +130,6 @@ class Files extends \Opencart\System\Engine\Model {
 			}
 			$items[] = compact('name', 'path', 'href', 'thumb') + ['type' => 'image'];
 		}
-		return compact('directory', 'tree', 'items', 'page', 'limit', 'total', 'truncated');
+		return compact('directory', 'tree', 'items', 'page', 'limit', 'total', 'truncated', 'unused');
 	}
 }

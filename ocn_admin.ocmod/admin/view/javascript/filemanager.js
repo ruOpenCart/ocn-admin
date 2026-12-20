@@ -22,6 +22,7 @@
     const current = target?.value?.startsWith('catalog/') ? target.value.slice(8) : ''
     const key = 'ocn.admin.files:' + new URL('.', document.baseURI).pathname + ':' + data.userId
     const canModify = data.canModify === '1'
+    const canManage = canModify && data.canManage === '1'
     const limits = [24, 48, 96]
     let saved = {}
     try { saved = JSON.parse(localStorage.getItem(key)) || {} } catch {}
@@ -34,11 +35,13 @@
     let closed = false
     let timer
     let uploadRequest
+    let review = null
+    let committing = false
     const lifetime = new AbortController()
 
-    function url(route = 'extension/ocn_admin/other/admin.files') {
+    function url() {
       const link = new URL('index.php', document.baseURI)
-      link.searchParams.set('route', route)
+      link.searchParams.set('route', 'extension/ocn_admin/other/admin.files')
       link.searchParams.set('user_token', data.userToken)
       return link
     }
@@ -51,6 +54,7 @@
     }
 
     function select(item, button) {
+      dismiss()
       selection = item
       for (const el of ui.items.querySelectorAll('.ocn-fm-item')) {
         el.classList.toggle('active', el === button)
@@ -59,7 +63,7 @@
       ui.selected.textContent = item?.path || ''
       ui.select.textContent = item?.type === 'directory' ? data.open : data.select
       ui.select.disabled = !item || writing || (item.type !== 'directory' && !target && !data.ckeditor)
-      ui.delete.disabled = !canModify || !item || writing
+      ui.delete.disabled = ui.move.disabled = !canManage || item?.type !== 'image' || writing
     }
 
     function accept() {
@@ -141,6 +145,12 @@
         for (let i = next.length - 1; i >= 0; i--) stack.push(next[i])
       }
       ui.tree.replaceChildren(...nodes)
+      ui.destinations.replaceChildren()
+      for (const path of seen) {
+        const option = document.createElement('option')
+        option.value = path
+        ui.destinations.append(option)
+      }
       ui.breadcrumbs.replaceChildren(locationButton(data.root, '', false))
       let path = ''
       for (const part of directory.split('/').filter(Boolean)) {
@@ -204,14 +214,14 @@
       ui.next.disabled = page >= pages
       ui.page.textContent = (search ? data.searchResults + ' ' : '') + page + ' / ' + pages + ' · ' + result.total
       const items = result.items.filter(item => valid(item.path))
-      const buttons = items.map(item => tile(item, search))
+      const buttons = items.map(item => tile(item, search || result.unused))
       ui.items.replaceChildren(...buttons)
       ui.drop.scrollTop = 0
       const index = items.findIndex(item => item.path === preferred)
       select(items[index], buttons[index])
       if (index >= 0) buttons[index].scrollIntoView({block: 'nearest'})
       if (result.truncated) message(data.truncated, 'warning')
-      else message(items.length ? '' : data.empty)
+      else message(items.length ? '' : result.unused ? data.unusedEmpty : data.empty)
     }
 
     function stopRead() {
@@ -229,6 +239,8 @@
       reading = controller
       const search = ui.search.value.trim()
       const link = url()
+      const unused = canManage && ui.unused.checked
+      if (unused) link.searchParams.set('unused', '1')
       for (const [name, value] of Object.entries({directory: path, search, page: number, limit: ui.limit.value, preferred})) {
         link.searchParams.set(name, value)
       }
@@ -240,13 +252,14 @@
         const response = await fetch(link, {cache: 'no-store', signal: controller.signal})
         const result = await response.json()
         if (controller !== reading || closed) return false
-        if (result.error && path) {
+        if (result.error && path && !unused) {
           ui.search.value = ''
           const ok = await load('')
           if (ok) message(result.error, 'warning')
           return false
         }
-        if (!response.ok || result.error || !Array.isArray(result.items) || !Array.isArray(result.tree)) {
+        if (!response.ok || result.error || (unused && !result.unused) || !Array.isArray(result.items) || !Array.isArray(result.tree)) {
+          ui.items.replaceChildren()
           message(result.error || data.error, 'danger')
           return false
         }
@@ -264,14 +277,20 @@
       }
     }
 
-    function busy(value) {
+    function busy(value, keepSelection = false) {
       writing = value
-      for (const element of [ui.search, ui.limit, ui.refresh, ui.files, ui.upload, ui.translit, ui.folder, ui.create]) {
+      for (const element of [ui.search, ui.limit, ui.refresh, ui.files, ui.upload, ui.translit, ui.separator,
+        ui.folder, ui.create, ui.name, ui.destination, ui.preview, ui.cancel, ui.back]) {
         element.disabled = value
       }
+      ui.unused.disabled = !canManage || value
       ui.webp.disabled = value || data.canWebp !== '1'
       ui.drop.classList.toggle('is-busy', value)
-      select(null)
+      if (keepSelection) {
+        ui.move.disabled = ui.delete.disabled = value
+        ui.select.disabled = value || (!target && !data.ckeditor)
+        ui.confirm.disabled = true
+      } else select(null)
     }
 
     function form(action) {
@@ -279,25 +298,21 @@
       body.set('action', action)
       body.set('directory', directory)
       body.set('translit', ui.translit.checked ? '1' : '0')
+      body.set('separator', ui.separator.value === '_' ? '_' : '-')
       return body
     }
 
-    async function change(remove) {
+    async function createFolder() {
       if (!canModify || writing || reading || closed) return
-      const body = remove ? new FormData() : form('folder')
-      if (remove) {
-        if (!selection || !valid(selection.path) || !window.confirm(data.confirm + '\n' + selection.path)) return
-        body.append('path[]', selection.path)
-      } else {
-        const folder = ui.folder.value.trim()
-        if (!folder) return message(data.folderRequired, 'warning')
-        body.set('folder', folder)
-      }
+      const body = form('folder')
+      const folder = ui.folder.value.trim()
+      if (!folder) return message(data.folderRequired, 'warning')
+      body.set('folder', folder)
       stopRead()
       busy(true)
       let result
       try {
-        const response = await fetch(remove ? url('common/filemanager.delete') : url(), {
+        const response = await fetch(url(), {
           method: 'POST', body, signal: lifetime.signal
         })
         result = await response.json()
@@ -309,11 +324,214 @@
         busy(false)
       }
 
-      if (!remove) {
-        ui.folder.value = ''
-        ui.search.value = ''
+      ui.folder.value = ''
+      ui.search.value = ''
+      ui.unused.checked = false
+      if (await load(directory, 1, result.path)) message(result.success, 'success')
+    }
+
+    function dismiss() {
+      review = null
+      ui.review.hidden = ui.edit.hidden = true
+      ui.confirm.disabled = true
+      ui.large.onload = ui.large.onerror = null
+      ui.large.removeAttribute('src')
+    }
+
+    function manageable() {
+      return canManage && !closed && !writing && !reading && selection?.type === 'image' && valid(selection.path)
+    }
+
+    function edit(reset = true) {
+      if (!manageable()) return
+      dismiss()
+      if (reset) {
+        ui.name.value = selection.name
+        ui.destination.value = parent(selection.path)
       }
-      if (await load(directory, remove ? page : 1, result.path)) message(result.success, 'success')
+      message()
+      ui.edit.hidden = false
+      ui.edit.scrollIntoView({block: 'nearest'})
+      ui.name.focus()
+      ui.name.setSelectionRange(0, Math.max(0, ui.name.value.lastIndexOf('.')))
+    }
+
+    async function post(body) {
+      const response = await fetch(url(), {method: 'POST', body, signal: lifetime.signal})
+      const result = await response.json()
+      if (!response.ok || result.error) throw new Error(result.error || data.error)
+      return result
+    }
+
+    async function preview(mode) {
+      if (!manageable()) return
+      const body = form('preview')
+      const move = mode === 'move'
+      const name = move ? ui.name.value.trim() : ''
+      if (move && !/^[^\/\\]+\.[^.\/\\]+$/.test(name)) {
+        message(data.nameRequired, 'warning')
+        ui.name.focus()
+        return
+      }
+      body.set('mode', mode)
+      body.set('path', selection.path)
+      body.set('destination', move ? ui.destination.value.trim() : '')
+      body.set('name', name)
+      stopRead()
+      busy(true, true)
+      message(data.loading)
+      try {
+        const result = await post(body)
+        if (closed) return
+        if (result.path !== selection.path || (move && !valid(result.new_path))) throw new Error(data.error)
+        // Unsaved image selections on this page are not visible to the database scan.
+        if (!move && [...document.querySelectorAll('input[type="hidden"]')].some(el => el.value === 'catalog/' + result.path)) {
+          result.blocked = true
+        }
+
+        // Keep the proposed parameters, including transliteration, immutable until confirmation.
+        dismiss()
+        const draft = {body, mode, path: result.path, next: result.new_path, ticket: result.ticket}
+        review = draft
+        ui.review.dataset.mode = mode
+        ui.source.textContent = result.path
+        ui.result.textContent = result.new_path || ''
+        ui.references.textContent = String(result.references)
+        ui.blocked.hidden = !result.blocked
+        ui.confirm.textContent = move ? data.confirmMove : data.confirmRemove
+        ui.large.alt = selection.name
+        ui.large.onload = () => {
+          if (review === draft && !closed) ui.confirm.disabled = result.blocked !== false || !draft.ticket
+        }
+        ui.large.onerror = () => {
+          if (review === draft && !closed) message(data.imageError, 'danger')
+        }
+        ui.large.src = result.href || selection.href
+        ui.review.hidden = false
+        message()
+      } catch (error) {
+        if (!closed) message(error.message || data.error, 'danger')
+      } finally {
+        busy(false, true)
+      }
+      if (review && !closed) {
+        ui.review.scrollIntoView({block: 'nearest'})
+        ui.back.focus({preventScroll: true})
+      }
+    }
+
+    // Synchronize exact image fields and CKEditor references before a later form save
+    // could overwrite the server-side changes with the old filename.
+    function updateForms(old, result) {
+      const oldPath = 'catalog/' + old.path
+      const newPath = 'catalog/' + result.new_path
+      const controls = [...document.querySelectorAll('[data-oc-target][data-oc-thumb]')]
+      for (const field of document.querySelectorAll('input[type="hidden"]')) {
+        if (field.value !== oldPath) continue
+        field.value = newPath
+        if (field === target && thumb) thumb.src = result.thumb
+        for (const control of controls) {
+          if (resolve(control.dataset.ocTarget) !== field) continue
+          const image = resolve(control.dataset.ocThumb)
+          if (image) image.src = result.thumb
+        }
+        field.dispatchEvent(new Event('input', {bubbles: true}))
+        field.dispatchEvent(new Event('change', {bubbles: true}))
+      }
+
+      const source = new URL(old.href, document.baseURI)
+      const moved = new URL(result.href, document.baseURI)
+      const replace = value => {
+        if (!value) return value
+        try {
+          const url = new URL(value, document.baseURI)
+          if (url.origin === source.origin && decodeURI(url.pathname) === decodeURI(source.pathname)) {
+            return moved.href + url.search + url.hash
+          }
+        } catch {}
+        return value
+      }
+      for (const editor of Object.values(window.CKEDITOR?.instances || {})) {
+        if (editor.status !== 'ready') continue
+        if (editor.mode === 'source') {
+          const html = editor.getData()
+          const next = html.replace(/(\s(?:src|href|poster|data-src)\s*=\s*)(["'])(.*?)\2/gi, (all, attr, quote, value) => {
+            const updated = replace(value.replaceAll('&amp;', '&'))
+            return updated === value.replaceAll('&amp;', '&') ? all :
+              attr + quote + updated.replaceAll('&', '&amp;').replaceAll("'", '&#39;').replaceAll('"', '&quot;') + quote
+          })
+          if (next !== html) editor.setData(next)
+          continue
+        }
+        const editable = editor.editable()?.$
+        if (!editable) continue
+        let changed = false
+        for (const node of editable.querySelectorAll('img, a, source, video')) {
+          for (const key of ['src', 'href', 'poster', 'data-src', 'data-cke-saved-src', 'data-cke-saved-href']) {
+            const value = node.getAttribute(key)
+            const updated = replace(value)
+            if (updated === value) continue
+            node.setAttribute(key, updated)
+            changed = true
+          }
+        }
+        if (changed) {
+          editor.updateElement()
+          editor.fire('change')
+        }
+      }
+    }
+
+    async function confirm() {
+      if (!manageable() || !review?.ticket || ui.confirm.disabled || review.path !== selection.path) return
+      const {body, mode, ticket, next} = review
+      const old = selection
+      review = null
+      body.set('action', mode)
+      body.set('ticket', ticket)
+      committing = true
+      busy(true, true)
+      message(data.loading)
+      let result
+      try {
+        result = await post(body)
+        if (!result.success || (mode === 'move' && next !== result.new_path)) throw new Error(data.error)
+      } catch (error) {
+        if (!closed) message(error.message || data.error, 'danger')
+        return
+      } finally {
+        committing = false
+        busy(false, true)
+        dismiss()
+      }
+
+      let warning = false
+      if (mode === 'move') {
+        try { updateForms(old, result) } catch { warning = true }
+        ui.search.value = ''
+        ui.unused.checked = false
+      }
+      const ok = mode === 'move' ? await load(parent(next), 1, next) : await load(directory, page)
+      if (ok) message(warning ? data.formWarning : result.success, warning ? 'warning' : 'success')
+    }
+
+    if (canManage) {
+      ui.unused.addEventListener('change', () => load())
+      ui.move.addEventListener('click', () => edit())
+      ui.cancel.addEventListener('click', () => {
+        dismiss()
+        ui.move.focus()
+      })
+      ui.preview.addEventListener('click', () => preview('move'))
+      ui.delete.addEventListener('click', () => preview('remove'))
+      ui.confirm.addEventListener('click', confirm)
+      ui.back.addEventListener('click', () => {
+        if (review?.mode === 'move') edit(false)
+        else {
+          dismiss()
+          ui.delete.focus()
+        }
+      })
     }
 
     function upload(file, index) {
@@ -368,6 +586,7 @@
       if (closed) return
       if (path) {
         ui.search.value = ''
+        ui.unused.checked = false
         if (!await load(directory, 1, path)) return
       }
       const summary = data.complete + ' ' + (files.length - failures.length) + ' / ' + files.length
@@ -393,14 +612,13 @@
     })
     ui.select.addEventListener('click', accept)
     if (canModify) {
-      ui.create.addEventListener('click', () => change(false))
+      ui.create.addEventListener('click', createFolder)
       ui.folder.addEventListener('keydown', event => {
         if (event.key === 'Enter') {
           event.preventDefault()
-          change(false)
+          createFolder()
         }
       })
-      ui.delete.addEventListener('click', () => change(true))
       ui.upload.addEventListener('click', () => ui.files.click())
       ui.files.addEventListener('change', () => {
         const files = [...ui.files.files]
@@ -423,6 +641,9 @@
       ui.drop.classList.remove('is-dragging')
       enqueue([...event.dataTransfer.files])
     })
+    modal.addEventListener('hide.bs.modal', event => {
+      if (committing) event.preventDefault()
+    })
     modal.addEventListener('hidden.bs.modal', () => {
       closed = true
       lifetime.abort()
@@ -433,4 +654,5 @@
     ui.limit.value = String(limit)
     load(directory, 1, current)
   }
+  window.ocnFilemanager.hasReview = true
 })()

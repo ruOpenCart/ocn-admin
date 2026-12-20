@@ -124,14 +124,26 @@ class Admin extends \Opencart\System\Engine\Controller {
 			$directory = $read('directory');
 			$this->load->model('extension/ocn_admin/other/files');
 			$files = $this->model_extension_ocn_admin_other_files;
+			$action = $method === 'POST' ? $read('action') : '';
+			$unused = $read('unused') === '1';
+			$manage = in_array($action, ['preview', 'move', 'remove'], true);
+			if (($manage || $unused) && ($this->user->getGroupId() !== 1 || !$this->user->hasPermission('modify', self::ROUTE)
+				|| !$this->user->hasPermission('modify', 'common/filemanager'))) {
+				throw new \RuntimeException('error_permission');
+			}
+			$translit = isset($params['translit']) ? $read('translit') === '1' : (bool)$this->config->get('other_admin_translit');
+			$separator = $read('separator') ?: ($this->config->get('other_admin_separator') ?: '-');
 			if ($method === 'GET') {
-				$result = $files->listing($directory, $read('search'), (int)$read('page'), (int)$read('limit'), $read('preferred'));
+				$result = $files->listing($directory, $read('search'), (int)$read('page'), (int)$read('limit'), $read('preferred'), $unused);
+			} elseif ($manage) {
+				$this->load->model('extension/ocn_admin/other/organizer');
+				$result = $this->model_extension_ocn_admin_other_organizer->process(
+					$action, $read('mode'), $read('path'), $read('destination'), $read('name'), $translit, $separator, $read('ticket')
+				);
 			} else {
 				$dir = $files->directory($directory);
 				$this->load->model('extension/ocn_admin/other/media');
 				$media = $this->model_extension_ocn_admin_other_media;
-				$translit = isset($params['translit']) ? $read('translit') === '1' : (bool)$this->config->get('other_admin_translit');
-				$separator = $read('separator') ?: ($this->config->get('other_admin_separator') ?: '-');
 				$file = $this->request->files['file'] ?? [];
 				$name = match ($read('action')) {
 					'folder' => $media->folder($dir, $read('folder'), $translit, $separator),
