@@ -45,6 +45,13 @@ class Admin extends \Opencart\System\Engine\Controller {
 		$data['back'] = $this->url->link('marketplace/extension', $token . '&type=other');
 
 		if ($this->canEditXml()) {
+			$this->load->model('extension/ocn_admin/editor');
+			$undo = $this->model_extension_ocn_admin_editor->checkpoint();
+			$data['rollback_name'] = $undo['name'] ?? '';
+			$data['rollback_ticket'] = $undo['ticket'] ?? '';
+			foreach (['preview', 'apply', 'rollback'] as $action) {
+				$data[$action . '_url'] = $this->url->link(self::ROUTE . '.' . $action, $token);
+			}
 			$data['xml_url'] = $this->url->link(self::ROUTE . '.xml', $token);
 			$data['modifications'] = $this->db->query("SELECT modification_id, name, code FROM `" . DB_PREFIX . "modification` ORDER BY name")->rows;
 			$this->document->addStyle('view/javascript/codemirror/lib/codemirror.css');
@@ -79,11 +86,57 @@ class Admin extends \Opencart\System\Engine\Controller {
 
 	private function canEditXml(): bool {
 		return $this->user->hasPermission('modify', self::ROUTE)
+			&& $this->user->hasPermission('modify', 'marketplace/installer')
 			&& $this->user->hasPermission('access', 'marketplace/modification')
 			&& $this->user->hasPermission('modify', 'marketplace/modification');
 	}
 
-	// Read a single original. Drafts and validation stay entirely in the browser.
+	public function preview(): void {
+		$this->editXml('preview');
+	}
+
+	public function apply(): void {
+		$this->editXml('apply');
+	}
+
+	public function rollback(): void {
+		$this->editXml('rollback');
+	}
+
+	private function editXml(string $action): void {
+		$this->response->addHeader('Content-Type: application/json');
+		$this->response->addHeader('Cache-Control: no-store');
+		$this->load->language(self::ROUTE);
+		$result = ['error' => $this->language->get('error_permission')];
+
+		if ($this->canEditXml() && $this->request->server['REQUEST_METHOD'] === 'POST'
+			&& preg_match('~^application/json(?:;|$)~i', $this->request->server['CONTENT_TYPE'] ?? '')
+			&& isset($this->session->data['user_token']) && $this->session->data['user_token'] === ($this->request->get['user_token'] ?? '')) {
+			try {
+				$input = json_decode(file_get_contents('php://input', false, null, 0, 3145728), true, 8);
+				if (!is_array($input)) {
+					throw new \RuntimeException('request');
+				}
+				if ($action === 'preview' || !isset($this->session->data['ocn_editor_key'])) {
+					$this->session->data['ocn_editor_key'] = bin2hex(random_bytes(32));
+				}
+				$this->load->model('extension/ocn_admin/editor');
+				$result = $this->model_extension_ocn_admin_editor->run($action, $input);
+				if ($action !== 'preview') {
+					unset($this->session->data['ocn_editor_key']);
+				}
+			} catch (\Throwable $e) {
+				$key = $e->getMessage();
+				if (!in_array($key, ['xml', 'path', 'limit', 'unsupported', 'syntax', 'conflict', 'stale', 'write', 'missing', 'empty', 'duplicate', 'request'], true)) {
+					$this->log->write('OCN Admin ' . $action . ' ' . get_class($e) . ' ' . basename($e->getFile()) . ' ' . $e->getLine());
+					$key = 'write';
+				}
+				$result = ['error' => $this->language->get('error_ocmod_' . $key)];
+			}
+		}
+		$this->response->setOutput(json_encode($result, JSON_INVALID_UTF8_SUBSTITUTE));
+	}
+
 	public function xml(): void {
 		$this->response->addHeader('Content-Type: application/json');
 		$this->response->addHeader('Cache-Control: no-store');

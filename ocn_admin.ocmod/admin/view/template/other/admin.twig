@@ -40,6 +40,11 @@
   </div>
   {% if xml_url %}
     <div class="modal fade" id="ocn-xml" tabindex="-1" aria-labelledby="ocn-xml-heading" data-url="{{ xml_url }}"
+         data-preview-url="{{ preview_url }}" data-apply-url="{{ apply_url }}" data-rollback-url="{{ rollback_url }}"
+         data-rollback-ticket="{{ rollback_ticket|escape('html_attr') }}"
+         data-confirm="{{ text_ocmod_confirm|escape('html_attr') }}" data-undo="{{ text_ocmod_undo|escape('html_attr') }}"
+         data-loading="{{ text_ocmod_loading }}" data-request="{{ error_ocmod_request }}" data-blocked="{{ text_ocmod_blocked }}"
+         data-before="{{ text_ocmod_before }}" data-after="{{ text_ocmod_after }}"
          data-invalid="{{ error_xml }}" data-failure="{{ error_source }}" data-discard="{{ text_discard }}" data-valid="{{ text_valid }}">
       <div class="modal-dialog modal-xl modal-fullscreen-md-down modal-dialog-scrollable">
         <div class="modal-content">
@@ -48,22 +53,50 @@
             <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ text_close }}"></button>
           </div>
           <div class="modal-body">
-            <p class="text-muted">{{ help_xml }}</p>
-            <div class="d-flex flex-wrap gap-2 mb-3">
-              <select class="form-select w-auto flex-grow-1" aria-label="{{ text_source }}">
-                <option value="">{{ text_new }}</option>
-                {% for item in modifications %}
-                  <option value="{{ item.modification_id }}">{{ item.name|escape }} ({{ item.code|escape }})</option>
-                {% endfor %}
-              </select>
-              <label class="btn btn-light mb-0">{{ button_import }}<input type="file" class="visually-hidden" accept=".xml"/></label>
+            <div data-draft>
+              <p class="text-muted">{{ help_xml }}</p>
+              <div class="ocn-xml-tools mb-3">
+                <select class="form-select" aria-label="{{ text_source }}">
+                  <option value="">{{ text_new }}</option>
+                  {% for item in modifications %}
+                    <option value="{{ item.modification_id }}">{{ item.name|escape }} ({{ item.code|escape }})</option>
+                  {% endfor %}
+                </select>
+                <label class="btn btn-light mb-0">{{ button_import }}<input type="file" class="visually-hidden" accept=".xml"/></label>
+                <button type="button" class="btn btn-light" data-validate>{{ button_validate }}</button>
+                <button type="button" class="btn btn-light" data-export><i class="fa-solid fa-download" aria-hidden="true"></i> {{ button_export }}</button>
+              </div>
+              <textarea class="form-control font-monospace" rows="16" spellcheck="false" aria-label="XML"></textarea>
             </div>
-            <textarea class="form-control font-monospace" rows="16" spellcheck="false" aria-label="XML"></textarea>
+            <section data-comparison hidden data-missing="{{ text_ocmod_missing }}" data-aborted="{{ text_ocmod_aborted }}"
+                     data-skipped="{{ text_ocmod_skipped }}" data-changed="{{ text_ocmod_changed }}" data-unchanged="{{ text_ocmod_unchanged }}">
+              <h3 class="fs-5" tabindex="-1">{{ text_ocmod_operations }}</h3>
+              <div class="alert alert-warning" data-warning hidden></div>
+              <div class="table-responsive">
+                <table class="table table-sm table-striped">
+                  <thead><tr>
+                    <th scope="col">{{ text_ocmod_file }}</th>
+                    <th scope="col">{{ text_ocmod_line }}</th>
+                    <th scope="col">{{ text_ocmod_matches }}</th>
+                    <th scope="col">{{ text_ocmod_changes }}</th>
+                    <th scope="col">{{ text_ocmod_status }}</th>
+                  </tr></thead>
+                  <tbody></tbody>
+                </table>
+              </div>
+              <div data-diff></div>
+            </section>
           </div>
           <div class="modal-footer">
-            <span role="status" class="me-auto"></span>
-            <button type="button" class="btn btn-light" data-validate>{{ button_validate }}</button>
-            <button type="button" class="btn btn-primary" data-export><i class="fa-solid fa-download"></i> {{ button_export }}</button>
+            <span role="status" class="me-auto" aria-live="polite"></span>
+            {% if rollback_name and rollback_url %}
+              <button type="button" class="btn btn-outline-danger" data-rollback>{{ button_ocmod_rollback }} «<span>{{ rollback_name|escape }}</span>»</button>
+            {% endif %}
+            {% if preview_url %}
+              <button type="button" class="btn btn-primary" data-preview>{{ button_ocmod_preview }}</button>
+              <button type="button" class="btn btn-light" data-edit hidden>{{ button_ocmod_edit }}</button>
+              <button type="button" class="btn btn-primary" data-apply hidden disabled>{{ button_ocmod_apply }}</button>
+            {% endif %}
           </div>
         </div>
       </div>

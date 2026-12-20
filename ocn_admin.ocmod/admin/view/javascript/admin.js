@@ -12,6 +12,15 @@
     const file = modal.querySelector('input[type=file]')
     const field = modal.querySelector('textarea')
     const status = modal.querySelector('[role=status]')
+    const draft = modal.querySelector('[data-draft]')
+    const comparison = modal.querySelector('[data-comparison]')
+    const preview = modal.querySelector('[data-preview]')
+    const apply = modal.querySelector('[data-apply]')
+    const rollback = modal.querySelector('[data-rollback]')
+    const edit = modal.querySelector('[data-edit]')
+    const body = modal.querySelector('.modal-body')
+    let ticket = ''
+    let busy = false
     const template = '<?xml version="1.0" encoding="utf-8"?>\n<modification>\n  <name></name>\n  <code></code>\n  <version>1.0.0</version>\n  <author></author>\n  <file path="">\n    <operation>\n      <search><![CDATA[]]></search>\n      <add position="after"><![CDATA[]]></add>\n    </operation>\n  </file>\n</modification>\n'
     field.value = template
     const editor = window.CodeMirror?.fromTextArea(field, {mode: 'xml', lineNumbers: true, lineWrapping: true, screenReaderLabel: 'XML'})
@@ -23,8 +32,41 @@
       status.className = 'me-auto ' + (success ? 'text-success' : 'text-danger')
       status.textContent = text
     }
-    editor?.on('change', () => report(''))
-    field.addEventListener('input', () => report(''))
+    function lock(active) {
+      busy = active
+      body.setAttribute('aria-busy', String(active))
+      source.disabled = file.disabled = field.readOnly = active
+      editor?.setOption('readOnly', active)
+      for (const button of modal.querySelectorAll('button')) button.disabled = active
+      if (apply) apply.disabled = active || !ticket || !modal.dataset.applyUrl
+    }
+
+    function invalidate() {
+      ticket = ''
+      report('')
+      if (!preview) return
+      draft.hidden = preview.hidden = false
+      comparison.hidden = edit.hidden = apply.hidden = true
+      apply.disabled = true
+      if (rollback) rollback.hidden = false
+      comparison.querySelector('tbody').replaceChildren()
+      comparison.querySelector('[data-diff]').replaceChildren()
+    }
+
+    function back() {
+      invalidate()
+      body.scrollTop = 0
+      editor?.refresh()
+      if (editor) editor.focus()
+      else field.focus()
+    }
+
+    editor?.on('change', invalidate)
+    field.addEventListener('input', invalidate)
+    edit?.addEventListener('click', back)
+    modal.addEventListener('hide.bs.modal', event => {
+      if (busy) event.preventDefault()
+    })
     modal.addEventListener('shown.bs.modal', () => editor?.refresh())
     window.addEventListener('beforeunload', event => {
       if (value() !== original) {
@@ -38,8 +80,8 @@
         source.value = previous
         return
       }
-      source.disabled = file.disabled = field.readOnly = true
-      editor?.setOption('readOnly', true)
+      invalidate()
+      lock(true)
       try {
         const xml = await read()
         if (typeof xml !== 'string' || !xml || xml.length > 2097152) throw new Error()
@@ -56,8 +98,7 @@
         source.value = previous
         report(modal.dataset.failure)
       } finally {
-        source.disabled = file.disabled = field.readOnly = false
-        editor?.setOption('readOnly', false)
+        lock(false)
       }
     }
 
@@ -97,6 +138,99 @@
     }
 
     modal.querySelector('[data-validate]').addEventListener('click', validate)
+    function element(tag, text) {
+      const node = document.createElement(tag)
+      node.textContent = text ?? '—'
+      return node
+    }
+
+    function compare(data) {
+      const rows = comparison.querySelector('tbody')
+      const diff = comparison.querySelector('[data-diff]')
+      const warning = comparison.querySelector('[data-warning]')
+      for (const operation of data.operations) {
+        const row = document.createElement('tr')
+        for (const key of ['file', 'line', 'matches', 'changes', 'status']) {
+          let display = operation[key]
+          if (key === 'status' && Object.hasOwn(comparison.dataset, display)) display = comparison.dataset[display]
+          if (key === 'line' && !display) display = '—'
+          row.append(element('td', display))
+        }
+        rows.append(row)
+      }
+      for (const change of data.diff) {
+        const group = document.createElement('section')
+        group.className = 'ocn-xml-change'
+        group.append(element('h4', change.file))
+        for (const side of ['before', 'after']) {
+          const panel = document.createElement('div')
+          panel.className = 'ocn-xml-' + side
+          panel.append(element('strong', modal.dataset[side]), element('pre', change[side]))
+          group.append(panel)
+        }
+        diff.append(group)
+      }
+      ticket = typeof data.ticket === 'string' ? data.ticket : ''
+      warning.textContent = data.warning || (ticket ? '' : modal.dataset.blocked)
+      warning.hidden = !warning.textContent
+      draft.hidden = preview.hidden = true
+      if (rollback) rollback.hidden = true
+      comparison.hidden = edit.hidden = apply.hidden = false
+      report('')
+      body.scrollTop = 0
+      comparison.querySelector('h3').focus({ preventScroll: true })
+    }
+
+    async function request(action) {
+      if (busy) return
+      const labels = modal.dataset
+      const url = labels[action + 'Url']
+      if (!url) return
+      if (action === 'preview') {
+        invalidate()
+        if (!validate()) return
+      } else if (action === 'apply') {
+        if (!ticket || !window.confirm(labels.confirm)) return
+      } else if (!window.confirm(labels.undo + '\n' + rollback.querySelector('span').textContent)) return
+
+      const payload = action === 'rollback' ? { ticket: labels.rollbackTicket } :
+        { xml: value(), modification_id: Number(source.value) }
+      if (action === 'apply') payload.ticket = ticket
+      lock(true)
+      report(labels.loading, true)
+      try {
+        const response = await fetch(url, {
+          method: 'POST', cache: 'no-store',
+          headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+          body: JSON.stringify(payload)
+        })
+        const data = await response.json()
+        if (!response.ok || data.error) {
+          ticket = ''
+          report(data.error || labels.request)
+          return
+        }
+        if (action === 'preview') {
+          if (payload.xml !== value() || payload.modification_id !== Number(source.value)) return invalidate()
+          compare(data)
+        } else {
+          if (!data.success) throw new Error()
+          original = value()
+          ticket = ''
+          window.alert(data.success)
+          location.reload()
+        }
+      } catch {
+        ticket = ''
+        report(labels.request)
+      } finally {
+        lock(false)
+      }
+    }
+
+    preview?.addEventListener('click', () => request('preview'))
+    apply?.addEventListener('click', () => request('apply'))
+    rollback?.addEventListener('click', () => request('rollback'))
     modal.querySelector('[data-export]').addEventListener('click', () => {
       const code = validate()
       if (!code) return

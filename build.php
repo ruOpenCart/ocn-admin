@@ -82,7 +82,7 @@ if (is_file($zipPath)) {
 
 $entries = writeZip($stagingDir, $zipPath);
 
-foreach (array_merge(['install.json', 'admin/model/catalog.php', 'admin/controller/other/admin.php', 'admin/language/en-gb/other/admin.php', 'admin/language/ru-ru/other/admin.php', 'admin/view/template/other/admin.twig', 'admin/view/javascript/admin.js', 'admin/view/stylesheet/admin.css', 'admin/controller/event/catalog.php', 'admin/language/en-gb/event/catalog.php', 'admin/language/ru-ru/event/catalog.php', 'system/library/kit/kit.json'], $kitFiles) as $required) {
+foreach (array_merge(['install.json', 'admin/model/catalog.php', 'admin/model/editor.php', 'admin/model/preview.php', 'admin/controller/other/admin.php', 'admin/language/en-gb/other/admin.php', 'admin/language/ru-ru/other/admin.php', 'admin/view/template/other/admin.twig', 'admin/view/javascript/admin.js', 'admin/view/stylesheet/admin.css', 'admin/controller/event/catalog.php', 'admin/language/en-gb/event/catalog.php', 'admin/language/ru-ru/event/catalog.php', 'system/library/kit/kit.json'], $kitFiles) as $required) {
 	if (!in_array($required, $entries, true)) {
 		fwrite(STDERR, "В zip нет {$required}\n");
 		exit(1);
