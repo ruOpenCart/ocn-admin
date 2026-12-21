@@ -89,3 +89,17 @@ $_['error_ocmod_missing'] = 'Required data was not found. Reload the page and ch
 $_['error_ocmod_empty'] = 'There are no changes to apply.';
 $_['error_ocmod_duplicate'] = 'This code is already in use. Select the existing modification or choose a different code.';
 $_['error_ocmod_request'] = 'The request failed. Check the modification status and reload the page.';
+
+$_['tab_menu'] = 'OCN menu';
+$_['entry_menu_mode'] = 'Sidebar items';
+$_['menu_mode_compact'] = 'Essentials and selected items';
+$_['menu_mode_all'] = 'All items by group';
+$_['menu_mode_off'] = 'Original menu without groups';
+$_['help_menu_mode'] = 'These settings apply to all administrators. Each user sees only the extensions they can access. Hidden items are still available under Extensions → Extensions. Changing modes keeps your selection.';
+$_['text_menu_main'] = 'AI Simple, Admin, Import and Export, and SEO stay at the top when installed and accessible. Select additional items below. Empty groups stay hidden.';
+$_['text_menu_empty'] = 'No additional items available.';
+$_['menu_storefront'] = 'Storefront design';
+$_['menu_catalog'] = 'Catalog and sales';
+$_['menu_services'] = 'Services and shipping';
+$_['menu_protection'] = 'Security and privacy';
+$_['menu_more'] = 'Other extensions';

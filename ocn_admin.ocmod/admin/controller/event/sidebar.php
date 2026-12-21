@@ -1,0 +1,105 @@
+<?php
+namespace Opencart\Admin\Controller\Extension\OcnAdmin\Event;
+
+/** Run after AI Simple (0) and each package's Kit event (10). Only rearrange existing links. */
+class Sidebar extends \Opencart\System\Engine\Controller {
+	private const MAIN = ['theme_ai_simple', 'admin', 'exchange', 'seo'];
+	private const GROUPS = [
+		'storefront' => ['menu_builder', 'slider', 'wall', 'popular', 'benefits', 'collections', 'footer'],
+		'catalog' => ['search', 'filters', 'promotions', 'feedback', 'quick_order', 'restock'],
+		'services' => ['cdek', 'pochta', 'currency_cbr', 'metrika', 'yml'],
+		'protection' => ['security', 'privacy', 'captcha_yandex'],
+		'more' => []
+	];
+
+	public function index(string &$route, array &$data): void {
+		$mode = $this->config->get('other_admin_menu_mode') ?: 'compact';
+		$active = $this->config->get('other_admin_status') && in_array($mode, ['compact', 'all'], true);
+		$editor = $this->config->get('ocn_admin_collect_menu');
+
+		if ((!$active && !$editor) || empty($this->session->data['user_token'])) {
+			return;
+		}
+
+		foreach ($data['menus'] ?? [] as $index => $section) {
+			if (($section['id'] ?? '') !== 'menu-ocn') {
+				continue;
+			}
+
+			$main = $groups = $options = $other = [];
+			foreach ($section['children'] as $item) {
+				$code = $this->code($item);
+				$package = substr($code, 4);
+				if (!$code) {
+					$other[] = $item;
+				} elseif (in_array($package, self::MAIN, true)) {
+					$main[$package] = $item;
+				} else {
+					$groups[$this->group($package)][$code] = $item;
+				}
+			}
+
+			$children = [];
+			foreach (self::MAIN as $code) {
+				if (isset($main[$code])) {
+					$children[] = $main[$code];
+				}
+			}
+			$selected = explode(',', (string)$this->config->get('other_admin_menu_items'));
+			$this->load->language('extension/ocn_admin/other/admin', 'ocn_sidebar');
+
+			foreach (array_keys(self::GROUPS) as $key) {
+				if (empty($groups[$key])) {
+					continue;
+				}
+
+				$label = $this->language->get('ocn_sidebar_menu_' . $key);
+				$visible = [];
+				foreach ($groups[$key] as $code => $item) {
+					if ($editor) {
+						$options[$key]['name'] = $label;
+						$options[$key]['items'][$code] = html_entity_decode(trim(strip_tags($item['name'])), ENT_QUOTES, 'UTF-8');
+					}
+					if ($mode === 'all' || in_array($code, $selected, true)) {
+						$visible[] = $item;
+					}
+				}
+				if ($visible) {
+					$children[] = ['name' => $label, 'href' => '', 'children' => $visible];
+				}
+			}
+
+			if ($editor) {
+				$this->config->set('ocn_admin_menu_options', $options);
+			}
+			if ($active) {
+				$data['menus'][$index]['children'] = array_merge($children, $other);
+				if (!$data['menus'][$index]['children']) {
+					unset($data['menus'][$index]);
+				}
+			}
+			break;
+		}
+	}
+
+	private function code(array $item): string {
+		if (preg_match('/^menu-(ocn_[a-z0-9_]+)$/D', $item['id'] ?? '', $match)) {
+			return $match[1];
+		}
+
+		// AI Simple supplies links to the theme and Privacy without a Kit id.
+		if (preg_match('~[?&]route=extension/(ocn_[a-z0-9_]+)/~', rawurldecode($item['href'] ?? ''), $match)) {
+			return $match[1];
+		}
+		return '';
+	}
+
+	private function group(string $code): string {
+		foreach (self::GROUPS as $key => $codes) {
+			if (in_array($code, $codes, true)) {
+				return $key;
+			}
+		}
+		return 'more';
+	}
+}

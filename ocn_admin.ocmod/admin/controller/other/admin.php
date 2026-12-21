@@ -6,6 +6,7 @@ class Admin extends \Opencart\System\Engine\Controller {
 	private const VIEWS = ['product_list', 'category_list', 'product_form', 'category_form'];
 	private const GROUP = 'other_admin';
 	private const DEFAULTS = [
+		'other_admin_menu_mode' => 'compact', 'other_admin_menu_items' => '',
 		'other_admin_status' => '1', 'other_admin_search' => '1', 'other_admin_tools' => '1',
 		'other_admin_filemanager' => '1',
 		'other_admin_health' => '1', 'other_admin_lists' => '1',
@@ -14,6 +15,7 @@ class Admin extends \Opencart\System\Engine\Controller {
 		'other_admin_forms' => '1', 'other_admin_links' => '1', 'other_admin_titles' => '1', 'other_admin_counts' => '1'
 	];
 	private const EXTRA_EVENTS = [
+		'sidebar' => ['admin/view/common/column_left/before', 'sidebar'],
 		'filemanager' => ['admin/view/common/filemanager/after', 'filemanager'],
 		'toolbar' => ['admin/view/common/header/after', 'toolbar'],
 		'product_editor' => ['admin/view/catalog/product_form/after', 'forms'],
@@ -103,6 +105,9 @@ class Admin extends \Opencart\System\Engine\Controller {
 		$settings = $this->model_setting_setting->getSetting(self::GROUP, 0) + self::DEFAULTS;
 
 		foreach (self::DEFAULTS as $key => $default) {
+			if ($key === 'other_admin_menu_mode' || $key === 'other_admin_menu_items') {
+				continue;
+			}
 			if ($key === 'other_admin_separator') {
 				$data['separator'] = $settings[$key];
 				continue;
@@ -121,7 +126,11 @@ class Admin extends \Opencart\System\Engine\Controller {
 		$this->document->addStyle('../extension/ocn_admin/admin/view/stylesheet/kit/settings-history.css?v=' . filemtime($view . 'stylesheet/kit/settings-history.css'));
 
 		$data['header'] = $this->load->controller('common/header');
+		$this->config->set('ocn_admin_collect_menu', true);
 		$data['column_left'] = $this->load->controller('common/column_left');
+		$data['menu_groups'] = $this->config->get('ocn_admin_menu_options') ?: [];
+		$data['menu_mode'] = $settings['other_admin_menu_mode'];
+		$data['menu_items'] = explode(',', $settings['other_admin_menu_items']);
 		$data['footer'] = $this->load->controller('common/footer');
 
 		$this->response->setOutput($this->load->view('extension/ocn_admin/other/admin', $data));
@@ -346,6 +355,35 @@ class Admin extends \Opencart\System\Engine\Controller {
 		$this->response->setOutput(json_encode($result));
 	}
 
+	private function validSetting(string $key, $value): bool {
+		return match ($key) {
+			'other_admin_menu_mode' => in_array($value, ['compact', 'all', 'off'], true),
+			'other_admin_menu_items' => is_string($value) && ($value === '' || (strlen($value) <= 8192 && preg_match('/^ocn_[a-z0-9_]+(?:,ocn_[a-z0-9_]+)*$/D', $value))),
+			'other_admin_separator' => in_array($value, ['-', '_'], true),
+			default => in_array($value, ['0', '1'], true)
+		};
+	}
+
+	/** Only change packages offered by Kit to this user. Keep choices made by users with wider access. */
+	private function menuItems(string $previous): ?string {
+		$this->config->set('ocn_admin_collect_menu', true);
+		$this->load->controller('common/column_left');
+		$options = [];
+		foreach ($this->config->get('ocn_admin_menu_options') ?: [] as $group) {
+			$options += $group['items'];
+		}
+
+		$posted = $this->request->post['menu_items'] ?? [];
+		if (!is_array($posted) || array_diff_key($posted, $options) || array_filter($posted, static fn($value) => $value !== '1')) {
+			return null;
+		}
+
+		$selected = $previous === '' ? [] : array_flip(explode(',', $previous));
+		$codes = array_keys(array_diff_key($selected, $options) + $posted);
+		sort($codes);
+		return implode(',', $codes);
+	}
+
 	public function save(): void {
 		$this->load->language('extension/ocn_admin/other/admin');
 
@@ -359,9 +397,16 @@ class Admin extends \Opencart\System\Engine\Controller {
 
 		foreach (self::DEFAULTS as $key => $default) {
 			$field = substr($key, strlen(self::GROUP) + 1);
-			$value = $this->request->post[$field] ?? (in_array($field, ['separator', 'translit', 'health', 'lists', 'extensions', 'telephone'], true) ? ($this->config->get($key) ?? $default) : null);
+			$value = $this->request->post[$field] ?? (in_array($field, ['separator', 'translit', 'health', 'lists', 'extensions', 'telephone', 'menu_mode'], true) ? ($this->config->has($key) ? $this->config->get($key) : $default) : null);
 
-			if (!in_array($value, $field === 'separator' ? ['-', '_'] : ['0', '1'], true)) {
+			if ($field === 'menu_items') {
+				$value = (string)$this->config->get($key);
+				if (!$json && isset($this->request->post['menu_mode'])) {
+					$value = $this->menuItems($value);
+				}
+			}
+
+			if (!$this->validSetting($key, $value)) {
 				$json['error']['warning'] ??= $this->language->get('error_request');
 				break;
 			}
@@ -393,7 +438,7 @@ class Admin extends \Opencart\System\Engine\Controller {
 				// Backups made before these options were added.
 				$data += array_diff_key(self::DEFAULTS, array_flip(['other_admin_status', 'other_admin_links', 'other_admin_titles']));
 				foreach (self::DEFAULTS as $key => $default) {
-					if (!in_array($data[$key] ?? null, $key === 'other_admin_separator' ? ['-', '_'] : ['0', '1'], true)) {
+					if (!$this->validSetting($key, $data[$key] ?? null)) {
 						return [$this->language->get('error_restore')];
 					}
 				}
@@ -454,6 +499,11 @@ class Admin extends \Opencart\System\Engine\Controller {
 					'status'      => 1,
 					'sort_order'  => in_array($handler, ['products', 'orders'], true) ? 30 : 950
 				]);
+
+				// On the first settings visit after a file update, startup has already loaded the old events.
+				if ($suffix === 'sidebar') {
+					$this->event->register('view/common/column_left/before', new \Opencart\System\Engine\Action('extension/ocn_admin/event/sidebar'), 950);
+				}
 			}
 		}
 

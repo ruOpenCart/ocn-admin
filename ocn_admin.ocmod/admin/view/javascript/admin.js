@@ -6,6 +6,12 @@
   const historyPanel = form.querySelector('[data-settings-history]')
   const tabs = [...form.querySelectorAll('[data-tab]')]
 
+  const mode = form.elements.menu_mode
+  const menuOptions = form.querySelector('#ocn-admin-menu-options')
+  mode?.addEventListener('change', () => { menuOptions.hidden = mode.value !== 'compact' })
+  const menuChanged = () => [...form.querySelectorAll('#ocn-admin-menu input, #input-status')].some(input => input.checked !== input.defaultChecked)
+    || (mode && !mode.selectedOptions[0].defaultSelected)
+
   const modal = document.getElementById('ocn-xml')
   modal?.addEventListener('shown.bs.modal', () => {
     const source = modal.querySelector('select')
@@ -276,6 +282,8 @@
     })
   }
 
+  if (location.hash === '#ocn-admin-menu') select(form.querySelector('[data-tab="menu"]'))
+
   form.addEventListener('submit', async event => {
     event.preventDefault()
     if (form.hasAttribute('aria-busy')) return
@@ -289,6 +297,11 @@
         throw new Error((typeof errors === 'string' ? errors : Object.values(errors).join(' ')) || form.dataset.failure)
       }
       if (event.submitter?.hasAttribute('data-close')) return location.assign(root.querySelector('[data-back]').href)
+      if (menuChanged()) {
+        const hash = form.querySelector('[data-tab="menu"]').getAttribute('aria-selected') === 'true' ? '#ocn-admin-menu' : ''
+        history.replaceState(null, '', location.pathname + location.search + hash)
+        return location.reload()
+      }
       historyPanel?.dispatchEvent(new Event('ocn:settings-saved'))
       message.className = 'alert alert-success'
       message.textContent = data.success
