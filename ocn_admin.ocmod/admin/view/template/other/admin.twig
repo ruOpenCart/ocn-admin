@@ -42,16 +42,22 @@
       <section id="ocn-admin-menu" role="tabpanel" aria-labelledby="ocn-admin-tab-menu" tabindex="0" hidden>
         <label class="form-label fw-semibold" for="input-menu-mode">{{ entry_menu_mode }}</label>
         <select name="menu_mode" id="input-menu-mode" class="form-select mb-2" aria-describedby="help-menu-mode">
-          {% for mode in ['compact','all','off'] %}
+          {% for mode in ['compact','all'] %}
             <option value="{{ mode }}"{% if mode == menu_mode %} selected{% endif %}>{{ _context['menu_mode_' ~ mode] }}</option>
           {% endfor %}
         </select>
         <p id="help-menu-mode" class="form-text mb-4">{{ help_menu_mode }}</p>
+        <div class="form-check mb-1">
+          <input type="hidden" name="menu_grouped" value="0"/>
+          <input type="checkbox" class="form-check-input" id="input-menu-grouped" name="menu_grouped" value="1" aria-describedby="help-menu-grouped"{% if menu_grouped %} checked{% endif %}/>
+          <label class="form-check-label fw-semibold" for="input-menu-grouped">{{ entry_menu_grouped }}</label>
+        </div>
+        <p id="help-menu-grouped" class="form-text mb-4">{{ help_menu_grouped }}</p>
         <div id="ocn-admin-menu-options"{% if menu_mode != 'compact' %} hidden{% endif %}>
           <p>{{ text_menu_main }}</p>
           <div class="row g-3">
             {% for group in menu_groups %}
-              <fieldset class="col-12 col-md-6 col-xl-4">
+              <fieldset class="col-12 col-md-6 col-xl-4 col-xxl-3">
                 <legend class="fs-5 fw-semibold">{{ group.name }}</legend>
                 {% for code, label in group.items %}
                   <div class="form-check mb-2">

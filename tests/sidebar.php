@@ -57,6 +57,14 @@ expectMenu($run($items) === $items, 'Original Kit menu');
 $config->set('other_admin_menu_mode', 'all');
 $shown = $run($items);
 expectMenu(count($shown) === 7 && $shown[5]['children'] === [$privacy] && $shown[6]['children'] === [$link('future')], 'All with future packages');
+$config->set('other_admin_menu_grouped', '0');
+expectMenu($run($items) === $items, 'All flat in original order');
+$config->set('other_admin_menu_mode', 'compact');
+expectMenu($run($items) === [$slider, ...array_reverse($main)], 'Selected flat in original order');
+$config->set('other_admin_menu_grouped', '1');
+expectMenu($run($items)[4]['children'] === [$slider], 'Selected grouped');
+$config->set('other_admin_menu_mode', 'all');
+expectMenu($run($items) === $shown, 'All grouped');
 $groups = $config->get('ocn_admin_menu_options');
 $icon = '<i class="fa-solid fa-list float-end lh-base" aria-hidden="true"></i>';
 $long = $link('exchange');
@@ -64,6 +72,13 @@ $long['name'] = 'Import and export ' . $icon;
 expectMenu($run([$long])[0]['name'] === str_replace('float-end', 'float-end ms-2', $icon) . 'Import and export', 'Keep space before the right-hand icon');
 $config->set('ocn_admin_menu_options', $groups);
 $settings = new Admin($r);
+$migrate = new ReflectionMethod($settings, 'migrateMenu');
+foreach (['compact', 'all', 'off'] as $legacy) {
+	$value = $migrate->invoke($settings, ['other_admin_menu_mode' => $legacy, 'other_admin_menu_items' => 'ocn_slider']);
+	expectMenu($value['other_admin_menu_mode'] === ($legacy === 'off' ? 'all' : $legacy), 'Migrate mode');
+	expectMenu($value['other_admin_menu_grouped'] === ($legacy === 'off' ? '0' : '1'), 'Migrate grouping');
+	expectMenu($value['other_admin_menu_items'] === 'ocn_slider' && $migrate->invoke($settings, $value) === $value, 'Stable upgrade');
+}
 $merge = new ReflectionMethod($settings, 'menuItems');
 foreach (['all', 'off', 'compact'] as $mode) {
 	$config->set('other_admin_menu_mode', $mode);
@@ -83,7 +98,8 @@ expectMenu(substr_count($nav, 'href="/first"') === 1 && substr_count($nav, 'href
 foreach (['ru-ru', 'en-gb'] as $language) {
 	$_ = [];
 	require $admin . 'language/' . $language . '/other/admin.php';
-	$html = $twig->render('other/admin.twig', $_ + ['menu_mode' => 'compact', 'menu_items' => ['ocn_slider'], 'menu_groups' => $groups]);
+	$html = $twig->render('other/admin.twig', $_ + ['menu_grouped' => '1', 'menu_mode' => 'compact', 'menu_items' => ['ocn_slider'], 'menu_groups' => $groups]);
+	expectMenu(str_contains($html, 'col-xxl-3') && str_contains($html, 'aria-describedby="help-menu-grouped" checked') && !str_contains($html, 'value="off"'), 'Independent grouping and layout');
 	expectMenu(str_contains($html, $_['tab_menu']) && str_contains($html, 'name="menu_items[ocn_slider]" value="1" checked') && str_contains($html, 'Slider &amp; photo'), $language . ' selection');
 }
 echo "Sidebar checks passed\n";

@@ -14,7 +14,10 @@ class Sidebar extends \Opencart\System\Engine\Controller {
 
 	public function index(string &$route, array &$data): void {
 		$mode = $this->config->get('other_admin_menu_mode') ?: 'compact';
-		$active = $this->config->get('other_admin_status') && in_array($mode, ['compact', 'all'], true);
+		$active = $this->config->get('other_admin_status') && in_array($mode, ['compact', 'all', 'off'], true);
+		// Previous releases used "off" for an unfiltered flat list.
+		$grouped = $mode !== 'off' && (!$this->config->has('other_admin_menu_grouped') || $this->config->get('other_admin_menu_grouped'));
+		$all = $mode !== 'compact';
 		$editor = $this->config->get('ocn_admin_collect_menu');
 
 		if ((!$active && !$editor) || empty($this->session->data['user_token'])) {
@@ -26,13 +29,18 @@ class Sidebar extends \Opencart\System\Engine\Controller {
 				continue;
 			}
 
-			$main = $groups = $options = $other = [];
+			$main = $groups = $options = $other = $flat = [];
+			$selected = explode(',', (string)$this->config->get('other_admin_menu_items'));
 			foreach ($section['children'] as $item) {
 				$code = $this->code($item);
 				$package = substr($code, 4);
+				$primary = in_array($package, self::MAIN, true);
+				if (!$grouped && (!$code || $primary || $all || in_array($code, $selected, true))) {
+					$flat[] = $code ? $this->alignIcon($item) : $item;
+				}
 				if (!$code) {
 					$other[] = $item;
-				} elseif (in_array($package, self::MAIN, true)) {
+				} elseif ($primary) {
 					$main[$package] = $item;
 				} else {
 					$groups[$this->group($package)][$code] = $item;
@@ -41,15 +49,16 @@ class Sidebar extends \Opencart\System\Engine\Controller {
 
 			$children = [];
 			foreach (self::MAIN as $code) {
-				if (isset($main[$code])) {
+				if ($grouped && isset($main[$code])) {
 					$children[] = $this->alignIcon($main[$code]);
 				}
 			}
-			$selected = explode(',', (string)$this->config->get('other_admin_menu_items'));
-			$this->load->language('extension/ocn_admin/other/admin', 'ocn_sidebar');
+			if ($editor || $grouped) {
+				$this->load->language('extension/ocn_admin/other/admin', 'ocn_sidebar');
+			}
 
 			foreach (array_keys(self::GROUPS) as $key) {
-				if (empty($groups[$key])) {
+				if ((!$editor && !$grouped) || empty($groups[$key])) {
 					continue;
 				}
 
@@ -60,7 +69,7 @@ class Sidebar extends \Opencart\System\Engine\Controller {
 						$options[$key]['name'] = $label;
 						$options[$key]['items'][$code] = html_entity_decode(trim(strip_tags($item['name'])), ENT_QUOTES, 'UTF-8');
 					}
-					if ($mode === 'all' || in_array($code, $selected, true)) {
+					if ($grouped && ($all || in_array($code, $selected, true))) {
 						$visible[] = $this->alignIcon($item);
 					}
 				}
@@ -73,7 +82,7 @@ class Sidebar extends \Opencart\System\Engine\Controller {
 				$this->config->set('ocn_admin_menu_options', $options);
 			}
 			if ($active) {
-				$data['menus'][$index]['children'] = array_merge($children, $other);
+				$data['menus'][$index]['children'] = $grouped ? array_merge($children, $other) : $flat;
 				if (!$data['menus'][$index]['children']) {
 					unset($data['menus'][$index]);
 				}

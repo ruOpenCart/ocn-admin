@@ -6,7 +6,7 @@ class Admin extends \Opencart\System\Engine\Controller {
 	private const VIEWS = ['product_list', 'category_list', 'product_form', 'category_form'];
 	private const GROUP = 'other_admin';
 	private const DEFAULTS = [
-		'other_admin_menu_mode' => 'compact', 'other_admin_menu_items' => '',
+		'other_admin_menu_mode' => 'compact', 'other_admin_menu_grouped' => '1', 'other_admin_menu_items' => '',
 		'other_admin_status' => '1', 'other_admin_search' => '1', 'other_admin_tools' => '1',
 		'other_admin_filemanager' => '1',
 		'other_admin_health' => '1', 'other_admin_lists' => '1',
@@ -102,10 +102,10 @@ class Admin extends \Opencart\System\Engine\Controller {
 
 		$this->load->model('setting/setting');
 
-		$settings = $this->model_setting_setting->getSetting(self::GROUP, 0) + self::DEFAULTS;
+		$settings = $this->migrateMenu($this->model_setting_setting->getSetting(self::GROUP, 0)) + self::DEFAULTS;
 
 		foreach (self::DEFAULTS as $key => $default) {
-			if ($key === 'other_admin_menu_mode' || $key === 'other_admin_menu_items') {
+			if (str_starts_with($key, 'other_admin_menu_')) {
 				continue;
 			}
 			if ($key === 'other_admin_separator') {
@@ -130,6 +130,7 @@ class Admin extends \Opencart\System\Engine\Controller {
 		$data['column_left'] = $this->load->controller('common/column_left');
 		$data['menu_groups'] = $this->config->get('ocn_admin_menu_options') ?: [];
 		$data['menu_mode'] = $settings['other_admin_menu_mode'];
+		$data['menu_grouped'] = $settings['other_admin_menu_grouped'];
 		$data['menu_items'] = explode(',', $settings['other_admin_menu_items']);
 		$data['footer'] = $this->load->controller('common/footer');
 
@@ -355,6 +356,15 @@ class Admin extends \Opencart\System\Engine\Controller {
 		$this->response->setOutput(json_encode($result));
 	}
 
+	private function migrateMenu(array $settings): array {
+		if (($settings['other_admin_menu_mode'] ?? '') === 'off') {
+			$settings['other_admin_menu_mode'] = 'all';
+			$settings['other_admin_menu_grouped'] = '0';
+		}
+		$settings['other_admin_menu_grouped'] ??= '1';
+		return $settings;
+	}
+
 	private function validSetting(string $key, $value): bool {
 		return match ($key) {
 			'other_admin_menu_mode' => in_array($value, ['compact', 'all', 'off'], true),
@@ -394,14 +404,22 @@ class Admin extends \Opencart\System\Engine\Controller {
 		}
 
 		$settings = [];
+		$post = $this->request->post;
+		if (isset($post['menu_mode']) && !isset($post['menu_grouped'])) {
+			// An already open beta.1 form may still submit its three-mode selector.
+			$post['menu_grouped'] = $post['menu_mode'] === 'off' ? '0' : '1';
+			if ($post['menu_mode'] === 'off') {
+				$post['menu_mode'] = 'all';
+			}
+		}
 
 		foreach (self::DEFAULTS as $key => $default) {
 			$field = substr($key, strlen(self::GROUP) + 1);
-			$value = $this->request->post[$field] ?? (in_array($field, ['separator', 'translit', 'health', 'lists', 'extensions', 'telephone', 'menu_mode'], true) ? ($this->config->has($key) ? $this->config->get($key) : $default) : null);
+			$value = $post[$field] ?? (in_array($field, ['separator', 'translit', 'health', 'lists', 'extensions', 'telephone', 'menu_mode', 'menu_grouped'], true) ? ($this->config->has($key) ? $this->config->get($key) : $default) : null);
 
 			if ($field === 'menu_items') {
 				$value = (string)$this->config->get($key);
-				if (!$json && isset($this->request->post['menu_mode'])) {
+				if (!$json && (($post['menu_mode'] ?? '') === 'compact' || isset($post['menu_items']))) {
 					$value = $this->menuItems($value);
 				}
 			}
@@ -558,8 +576,9 @@ class Admin extends \Opencart\System\Engine\Controller {
 		$this->load->model('setting/setting');
 
 		$settings = $this->model_setting_setting->getSetting(self::GROUP, 0);
-		if (array_diff_key(self::DEFAULTS, $settings)) {
-			$this->model_setting_setting->editSetting(self::GROUP, $settings + self::DEFAULTS, 0);
+		$updated = $this->migrateMenu($settings) + self::DEFAULTS;
+		if ($updated !== $settings) {
+			$this->model_setting_setting->editSetting(self::GROUP, $updated, 0);
 		}
 	}
 }
