@@ -58,8 +58,19 @@ $config->set('other_admin_menu_mode', 'all');
 $shown = $run($items);
 expectMenu(count($shown) === 7 && $shown[5]['children'] === [$privacy] && $shown[6]['children'] === [$link('future')], 'All with future packages');
 $groups = $config->get('ocn_admin_menu_options');
+$icon = '<i class="fa-solid fa-list float-end lh-base" aria-hidden="true"></i>';
+$long = $link('exchange');
+$long['name'] = 'Import and export ' . $icon;
+expectMenu($run([$long])[0]['name'] === $icon . 'Import and export', 'Float icon before title');
+$config->set('ocn_admin_menu_options', $groups);
 $settings = new Admin($r);
 $merge = new ReflectionMethod($settings, 'menuItems');
+foreach (['all', 'off', 'compact'] as $mode) {
+	$config->set('other_admin_menu_mode', $mode);
+	$run($items);
+	$request->post = ['menu_mode' => $mode, 'menu_items' => ['ocn_slider' => '1']];
+	expectMenu($merge->invoke($settings, 'ocn_slider') === 'ocn_slider', 'Keep checkbox: ' . $mode);
+}
 $request->post = ['menu_items' => ['ocn_privacy' => '1']];
 expectMenu($merge->invoke($settings, 'ocn_slider,ocn_search') === 'ocn_privacy,ocn_search', 'Preserve restricted packages');
 foreach ([['ocn_exchange' => '1'], ['ocn_search' => '1'], ['ocn_slider' => []], 'junk'] as $bad) {

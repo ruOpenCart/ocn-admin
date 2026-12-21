@@ -42,7 +42,7 @@ class Sidebar extends \Opencart\System\Engine\Controller {
 			$children = [];
 			foreach (self::MAIN as $code) {
 				if (isset($main[$code])) {
-					$children[] = $main[$code];
+					$children[] = $this->alignIcon($main[$code]);
 				}
 			}
 			$selected = explode(',', (string)$this->config->get('other_admin_menu_items'));
@@ -61,7 +61,7 @@ class Sidebar extends \Opencart\System\Engine\Controller {
 						$options[$key]['items'][$code] = html_entity_decode(trim(strip_tags($item['name'])), ENT_QUOTES, 'UTF-8');
 					}
 					if ($mode === 'all' || in_array($code, $selected, true)) {
-						$visible[] = $item;
+						$visible[] = $this->alignIcon($item);
 					}
 				}
 				if ($visible) {
@@ -80,6 +80,19 @@ class Sidebar extends \Opencart\System\Engine\Controller {
 			}
 			break;
 		}
+	}
+
+	// Float the existing Kit icon before the text so a long title cannot push it onto a line of its own.
+	private function alignIcon(array $item): array {
+		if (preg_match('~^([^<]+) (<i class="[^"]*float-end[^"]*" aria-hidden="true"></i>)$~uD', $item['name'], $parts)) {
+			$item['name'] = $parts[2] . $parts[1];
+		}
+
+		foreach ($item['children'] ?? [] as $index => $child) {
+			$item['children'][$index] = $this->alignIcon($child);
+		}
+
+		return $item;
 	}
 
 	private function code(array $item): string {
