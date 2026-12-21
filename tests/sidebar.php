@@ -61,7 +61,7 @@ $groups = $config->get('ocn_admin_menu_options');
 $icon = '<i class="fa-solid fa-list float-end lh-base" aria-hidden="true"></i>';
 $long = $link('exchange');
 $long['name'] = 'Import and export ' . $icon;
-expectMenu($run([$long])[0]['name'] === $icon . 'Import and export', 'Float icon before title');
+expectMenu($run([$long])[0]['name'] === str_replace('float-end', 'float-end ms-2', $icon) . 'Import and export', 'Keep space before the right-hand icon');
 $config->set('ocn_admin_menu_options', $groups);
 $settings = new Admin($r);
 $merge = new ReflectionMethod($settings, 'menuItems');

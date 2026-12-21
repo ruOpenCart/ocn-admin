@@ -85,7 +85,7 @@ class Sidebar extends \Opencart\System\Engine\Controller {
 	// Float the existing Kit icon before the text so a long title cannot push it onto a line of its own.
 	private function alignIcon(array $item): array {
 		if (preg_match('~^([^<]+) (<i class="[^"]*float-end[^"]*" aria-hidden="true"></i>)$~uD', $item['name'], $parts)) {
-			$item['name'] = $parts[2] . $parts[1];
+			$item['name'] = str_replace('float-end', 'float-end ms-2', $parts[2]) . $parts[1];
 		}
 
 		foreach ($item['children'] ?? [] as $index => $child) {
