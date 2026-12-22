@@ -3,6 +3,9 @@
      data-ckeditor="{{ ckeditor|escape('html_attr') }}" data-user-token="{{ user_token|escape('html_attr') }}"
      data-user-id="{{ user_id|escape('html_attr') }}" data-can-modify="{{ can_modify ? '1' : '0' }}" data-can-webp="{{ can_webp ? '1' : '0' }}"
      data-can-manage="{{ can_manage ? '1' : '0' }}"
+     data-risk="{{ fm_risk|escape('html_attr') }}"
+     data-risk-move="{{ fm_risk_move|escape('html_attr') }}" data-risk-remove="{{ fm_risk_remove|escape('html_attr') }}"
+     data-risk-restore="{{ fm_risk_restore|escape('html_attr') }}" data-risk-webp="{{ fm_risk_webp|escape('html_attr') }}"
      {% for label in ['error', 'empty', 'loading', 'truncated', 'root', 'uploading', 'failed', 'complete', 'search_results', 'folder_required', 'open', 'select', 'name_required', 'confirm_move', 'confirm_remove', 'unused_empty', 'image_error', 'form_warning', 'confirm_restore', 'group', 'deleted', 'bytes', 'saved', 'refs', 'skipped', 'checking', 'converting', 'done', 'close'] %}
        data-{{ label|replace({'_': '-'}) }}="{{ _context['fm_' ~ label]|escape('html_attr') }}"
      {% endfor %}>

@@ -12,6 +12,7 @@
     if (!modal || modal.dataset.fmReady) return
     modal.dataset.fmReady = '1'
     const data = modal.dataset
+    const acknowledge = loss => loss && data.risk && window.confirm(loss + '\n\n' + data.risk)
     const ui = Object.fromEntries([...modal.querySelectorAll('[data-fm]')].map(el => [el.dataset.fm, el]))
     const folders = modal.querySelector('.ocn-fm-folders')
     const mobile = matchMedia('(max-width: 767px)')
@@ -552,6 +553,8 @@
       if (!canManage || mode !== 'trash' || ui.confirm.disabled || !review?.id || review.id !== selection?.id ||
           review.path !== selection.path || closed || writing || reading) return
       const body = new FormData()
+      if (!acknowledge(data.riskRestore)) return
+      body.set('ocn_risk_ack', '1')
       body.set('action', 'restore')
       body.set('id', review.id)
       stopRead()
@@ -616,7 +619,7 @@
       if (!canManage || mode !== 'webp' || closed || writing || reading) return
       if (apply ? ui['batch-confirm'].disabled : !ui['batch-review'].hidden) return
       const queue = apply ? approved : [...choices.values()].filter(choice => choice.checked)
-      if (!queue.length) return
+      if (!queue.length || (apply && !acknowledge(data.riskWebp))) return
       stopRead()
       approved = []
       committing = apply
@@ -638,8 +641,10 @@
           const body = new FormData()
           body.set('path', item.path)
           body.set('action', apply ? 'webp' : 'preview')
-          if (apply) body.set('ticket', entry.ticket)
-          else body.set('mode', 'webp')
+          if (apply) {
+            body.set('ticket', entry.ticket)
+            body.set('ocn_risk_ack', '1')
+          } else body.set('mode', 'webp')
           try {
             const result = await post(body)
             if (closed) return
@@ -692,6 +697,8 @@
       if (review?.mode === 'restore') return confirmRestore()
       if (!manageable() || !review?.ticket || ui.confirm.disabled || review.path !== selection.path) return
       const {body, mode, ticket, next} = review
+      if (!acknowledge(mode === 'move' ? data.riskMove : data.riskRemove)) return
+      body.set('ocn_risk_ack', '1')
       const old = selection
       review = null
       body.set('action', mode)

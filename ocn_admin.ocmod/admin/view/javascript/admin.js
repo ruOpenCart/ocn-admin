@@ -199,12 +199,13 @@
         invalidate()
         if (!validate()) return
       } else if (action === 'apply') {
-        if (!ticket || !window.confirm(labels.confirm)) return
-      } else if (!window.confirm(labels.undo + '\n' + rollback.querySelector('span').textContent)) return
+        if (!ticket || !window.ocnRiskText || !window.confirm(labels.confirm + '\n\n' + window.ocnRiskText)) return
+      } else if (!window.ocnRiskText || !window.confirm(labels.undo + '\n' + rollback.querySelector('span').textContent + '\n\n' + window.ocnRiskText)) return
 
       const payload = action === 'rollback' ? { ticket: labels.rollbackTicket } :
         { xml: value(), modification_id: Number(source.value) }
       if (action === 'apply') payload.ticket = ticket
+      if (action !== 'preview') payload.ocn_risk_ack = '1'
       lock(true)
       report(labels.loading, true)
       try {

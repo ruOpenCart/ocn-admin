@@ -169,6 +169,9 @@ class Admin extends \Opencart\System\Engine\Controller {
 				|| !$this->user->hasPermission('modify', 'common/filemanager'))) {
 				throw new \RuntimeException('error_permission');
 			}
+			if ($manage && $action !== 'preview' && ($params['ocn_risk_ack'] ?? '') !== '1') {
+				throw new \RuntimeException('error_risk');
+			}
 			$translit = isset($params['translit']) ? $read('translit') === '1' : (bool)$this->config->get('other_admin_translit');
 			$separator = $read('separator') ?: ($this->config->get('other_admin_separator') ?: '-');
 			if ($method === 'GET' && in_array($mode, ['trash', 'thumbnail'], true)) {
@@ -316,7 +319,7 @@ class Admin extends \Opencart\System\Engine\Controller {
 			&& isset($this->session->data['user_token']) && $this->session->data['user_token'] === ($this->request->get['user_token'] ?? '')) {
 			try {
 				$input = json_decode(file_get_contents('php://input', false, null, 0, 3145728), true, 8);
-				if (!is_array($input)) {
+				if (!is_array($input) || ($action !== 'preview' && ($input['ocn_risk_ack'] ?? '') !== '1')) {
 					throw new \RuntimeException('request');
 				}
 				if ($action === 'preview' || !isset($this->session->data['ocn_editor_key'])) {
