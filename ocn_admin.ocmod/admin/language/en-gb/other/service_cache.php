@@ -1,0 +1,21 @@
+<?php
+$_['service_cache_help'] = 'Only recognized files in this store’s cache directories are counted. New files may appear immediately after clearing.';
+$_['service_cache_type'] = 'Category';
+$_['service_cache_files'] = 'Files';
+$_['service_cache_size'] = 'Size';
+$_['service_cache_action'] = 'Action';
+$_['service_cache_system'] = 'File cache';
+$_['service_cache_twig'] = 'Twig templates';
+$_['service_cache_images'] = 'Image thumbnails';
+$_['service_cache_modifications'] = 'OCMOD overrides';
+$_['service_cache_ocmod_help'] = 'These files are in use. To rebuild them, open the modifications list and click Refresh.';
+$_['service_cache_images_help'] = 'Only copies with an available original.';
+$_['service_cache_bytes'] = 'B';
+$_['service_cache_kb'] = 'KiB';
+$_['service_cache_mb'] = 'MiB';
+$_['service_cache_unavailable'] = 'Unavailable';
+$_['service_cache_open'] = 'Open modifications';
+$_['service_cache_clear'] = 'Clear';
+$_['service_cache_risk_system'] = 'The store’s file cache will be deleted. Initial requests may be slower and increase database load.';
+$_['service_cache_risk_twig'] = 'Compiled Twig templates will be deleted. Errors in their source files may prevent pages from loading when templates are compiled again.';
+$_['service_cache_risk_images'] = 'Image thumbnails will be deleted. Regeneration will increase server load. Direct links to thumbnails may temporarily stop working.';

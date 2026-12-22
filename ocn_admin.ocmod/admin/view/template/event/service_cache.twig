@@ -1,0 +1,50 @@
+<p class="text-body-secondary">{{ service_cache_help }}</p>
+<div class="table-responsive">
+  <table class="table align-middle">
+    <thead>
+      <tr>
+        <th scope="col">{{ service_cache_type }}</th>
+        <th scope="col" class="text-end">{{ service_cache_files }}</th>
+        <th scope="col" class="text-end">{{ service_cache_size }}</th>
+        <th scope="col" class="text-end">{{ service_cache_action }}</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for group, row in stats %}
+        <tr>
+          <th scope="row">
+            {{ _context['service_cache_' ~ group] }}
+            {% if group == 'modifications' %}
+              <small class="d-block fw-normal text-body-secondary">{{ service_cache_ocmod_help }}</small>
+            {% elseif group == 'images' %}
+              <small class="d-block fw-normal text-body-secondary">{{ service_cache_images_help }}</small>
+            {% endif %}
+          </th>
+          {% if row.available %}
+            <td class="text-end">{{ row.count }}</td>
+            <td class="text-end text-nowrap" title="{{ row.bytes }} {{ service_cache_bytes }}">
+              {% if row.bytes >= 1048576 %}{{ (row.bytes / 1048576)|number_format(2) }} {{ service_cache_mb }}
+              {% elseif row.bytes >= 1024 %}{{ (row.bytes / 1024)|number_format(1) }} {{ service_cache_kb }}
+              {% else %}{{ row.bytes }} {{ service_cache_bytes }}{% endif %}
+            </td>
+          {% else %}
+            <td colspan="2" class="text-end text-body-secondary">{{ service_cache_unavailable }}</td>
+          {% endif %}
+          <td class="text-end">
+            {% if group == 'modifications' and modifications %}
+              <a class="btn btn-outline-primary btn-sm" href="{{ modifications }}">{{ service_cache_open }}</a>
+            {% elseif group != 'modifications' and can_clear and row.available %}
+              <form method="post" action="{{ action }}" data-risk="{{ _context['service_cache_risk_' ~ group]|escape }}" class="m-0">
+                <input type="hidden" name="op" value="clear">
+                <input type="hidden" name="group" value="{{ group }}">
+                <button type="submit" class="btn btn-outline-danger btn-sm text-nowrap" aria-label="{{ service_cache_clear }} · {{ _context['service_cache_' ~ group] }}"{% if not row.count %} disabled{% endif %}>
+                  <i class="fa-solid fa-broom me-1" aria-hidden="true"></i>{{ service_cache_clear }}
+                </button>
+              </form>
+            {% else %}—{% endif %}
+          </td>
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
