@@ -91,6 +91,41 @@ class References extends \Opencart\System\Engine\Model {
 		}
 	}
 
+	/** Demo cleanup errs on the side of keeping even a filename-only reference. */
+	public function demoReferences(array $paths, array $removed, bool $lock): array {
+		$found = $skip = [];
+		$index = ['demo' => true];
+		foreach ($paths as $path) {
+			$stem = strtolower(pathinfo($path, PATHINFO_FILENAME));
+			$index[substr($stem, -1)][strlen($stem)][$stem][strtolower(pathinfo($path, PATHINFO_EXTENSION))][] = $path;
+		}
+		foreach ($this->rows($lock, true) as [$table, $schema, $row]) {
+			if (isset($removed[$table])) {
+				// Compare the same primary keys and text columns the bounded scan fetched.
+				// Count occurrences so one removal cannot hide a duplicate live reference.
+				if (!isset($skip[$table])) {
+					$skip[$table] = [];
+					foreach ($removed[$table] as $record) {
+						$projection = array_replace(array_fill_keys(array_keys($row), null), array_intersect_key($record, $row));
+						if (!array_diff_key($row, $record)) {
+							$skip[$table][] = hash('sha256', serialize($projection));
+						}
+					}
+					$skip[$table] = array_count_values($skip[$table]);
+				}
+				$key = hash('sha256', serialize($row));
+				if (!empty($skip[$table][$key])) {
+					$skip[$table][$key]--;
+					continue;
+				}
+			}
+			foreach ($schema['columns'] as $column => $_) {
+				$found += $this->matches((string)($row[$column] ?? ''), $index);
+			}
+		}
+		return $found;
+	}
+
 	private function identifier(string $name): string {
 		return chr(96) . str_replace(chr(96), chr(96) . chr(96), $name) . chr(96);
 	}
@@ -99,7 +134,7 @@ class References extends \Opencart\System\Engine\Model {
 		return "'" . $this->db->escape($value) . "'";
 	}
 
-	private function schema(): array {
+	private function schema(bool $demo): array {
 		$sql = "SELECT c.TABLE_NAME, c.COLUMN_NAME, c.COLUMN_KEY, c.DATA_TYPE, c.EXTRA, c.CHARACTER_MAXIMUM_LENGTH, c.CHARACTER_OCTET_LENGTH, t.ENGINE, t.TABLE_ROWS
 			FROM information_schema.COLUMNS c INNER JOIN information_schema.TABLES t
 			ON c.TABLE_SCHEMA = t.TABLE_SCHEMA AND c.TABLE_NAME = t.TABLE_NAME
@@ -113,7 +148,8 @@ class References extends \Opencart\System\Engine\Model {
 				continue;
 			}
 			$name = substr($name, strlen(DB_PREFIX));
-			if (preg_match('~(?:^|_)(?:sessions?|logs?|history|histories)$~iD', $name)) {
+			if ($name === 'ocn_demo_backup' || preg_match('~(?:^|_)(?:sessions?|logs?)$~iD', $name)
+				|| (!$demo && preg_match('~(?:^|_)(?:history|histories)$~iD', $name))) {
 				continue;
 			}
 			$column = $field['COLUMN_NAME'];
@@ -140,10 +176,10 @@ class References extends \Opencart\System\Engine\Model {
 		return $tables;
 	}
 
-	private function rows(bool $lock): \Generator {
+	private function rows(bool $lock, bool $demo = false): \Generator {
 		$started = microtime(true);
 		$count = $bytes = 0;
-		foreach ($this->schema() as $name => $table) {
+		foreach ($this->schema($demo) as $name => $table) {
 			if (empty($table['columns'])) {
 				continue;
 			}
@@ -286,7 +322,7 @@ class References extends \Opencart\System\Engine\Model {
 						continue;
 					}
 					// A root image and an image of the same name in a subdirectory are distinct.
-					if ($start && $value[$start - 1] === '/') {
+					if (empty($index['demo']) && $start && $value[$start - 1] === '/') {
 						$prefix = substr($value, max(0, $start - 4096), min($start, 4096));
 						if (!str_ends_with($prefix, 'catalog/') && preg_match('~(?:^|/)catalog/[^\r\n\t<>"\x27?]+/$~D', $prefix)) {
 							continue;
