@@ -1,0 +1,20 @@
+<?php
+$_['service_logs_file'] = 'Log file';
+$_['service_logs_level'] = 'Level';
+$_['service_logs_all'] = 'All files';
+$_['service_logs_any'] = 'All levels';
+$_['service_logs_search'] = 'Message contains';
+$_['service_logs_apply'] = 'Search';
+$_['service_logs_reset'] = 'Reset';
+$_['service_logs_error'] = 'Error';
+$_['service_logs_warning'] = 'Warning';
+$_['service_logs_notice'] = 'Notice';
+$_['service_logs_info'] = 'Other';
+$_['service_logs_date'] = 'Entry date';
+$_['service_logs_message'] = 'Message';
+$_['service_logs_empty'] = 'No matching entries.';
+$_['service_logs_size'] = 'bytes';
+$_['service_logs_changed'] = 'Modified';
+$_['service_logs_failed'] = 'Some logs are unavailable. Check the selected file and read permissions.';
+$_['service_logs_limit'] = 'Partial results. The viewer checks the last 128 KiB of each of the 16 most recently modified files and shows up to 100 matches. Select one file to search it separately.';
+$_['service_logs_note'] = 'Newest entries first. OpenCart entries show the first line. Levels are inferred from the text. Keep secrets out of the search field and review entries before sharing them.';

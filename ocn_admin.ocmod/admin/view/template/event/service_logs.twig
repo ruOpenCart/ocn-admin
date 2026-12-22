@@ -1,0 +1,55 @@
+<form method="get" action="{{ index_url|escape }}" class="row g-2 align-items-end mb-3">
+  <input type="hidden" name="route" value="{{ route|escape }}">
+  <input type="hidden" name="user_token" value="{{ user_token|escape }}">
+  <input type="hidden" name="tab" value="logs">
+  <div class="col-12 col-md-5 col-xl-4">
+    <label class="form-label" for="service-log-file">{{ service_logs_file }}</label>
+    <select class="form-select" name="log_file" id="service-log-file">
+      <option value="">{{ service_logs_all }} ({{ logs_files|length }})</option>
+      {% for name, meta in logs_files %}
+        <option value="{{ name|escape }}"{% if name == logs_file %} selected{% endif %}>{{ name|escape }} · {{ meta.size }} {{ service_logs_size }} · {{ meta.modified }}</option>
+      {% endfor %}
+    </select>
+  </div>
+  <div class="col-12 col-md-3 col-xl-2">
+    <label class="form-label" for="service-log-level">{{ service_logs_level }}</label>
+    <select class="form-select" name="log_level" id="service-log-level">
+      <option value="">{{ service_logs_any }}</option>
+      {% for type in logs_levels %}
+        <option value="{{ type }}"{% if type == logs_level %} selected{% endif %}>{{ _context['service_logs_' ~ type] }}</option>
+      {% endfor %}
+    </select>
+  </div>
+  <div class="col-12 col-md-4 col-xl">
+    <label class="form-label" for="service-log-search">{{ service_logs_search }}</label>
+    <input class="form-control" type="search" id="service-log-search" name="log_search" value="{{ logs_search|escape }}" maxlength="100" autocomplete="off">
+  </div>
+  <div class="col-auto d-flex gap-2">
+    <button type="submit" class="btn btn-primary"><i class="fa-solid fa-magnifying-glass me-1" aria-hidden="true"></i>{{ service_logs_apply }}</button>
+    <a class="btn btn-outline-secondary" href="{{ tab_url }}">{{ service_logs_reset }}</a>
+  </div>
+</form>
+{% if logs_file %}<p class="text-break">{{ logs_file|escape }} · {{ logs_files[logs_file].size }} {{ service_logs_size }} · {{ service_logs_changed }} {{ logs_files[logs_file].modified }}</p>{% endif %}
+<p class="text-body-secondary small">{{ service_logs_note }}</p>
+{% if logs_failed %}<div role="alert" class="alert alert-warning">{{ service_logs_failed }}</div>{% endif %}
+{% if logs_limited %}<p class="small text-body-secondary">{{ service_logs_limit }}</p>{% endif %}
+{% set colors = {error: 'danger', warning: 'warning', notice: 'info', info: 'secondary'} %}
+<div class="table-responsive">
+  <table class="table table-hover align-middle mb-0">
+    <thead>
+      <tr><th scope="col">{{ service_logs_date }}</th><th scope="col">{{ service_logs_file }}</th><th scope="col">{{ service_logs_level }}</th><th scope="col">{{ service_logs_message }} ({{ logs_rows|length }})</th></tr>
+    </thead>
+    <tbody>
+      {% for row in logs_rows %}
+        <tr>
+          <td class="text-nowrap">{{ row.date ?: '—' }}</td>
+          <td class="text-break">{{ row.file|escape }}</td>
+          <td><span class="badge text-bg-{{ colors[row.type] }}">{{ _context['service_logs_' ~ row.type] }}</span></td>
+          <td class="font-monospace text-break text-wrap">{{ row.message|escape }}</td>
+        </tr>
+      {% else %}
+        <tr><td colspan="4" class="text-center py-4">{{ service_logs_empty }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>

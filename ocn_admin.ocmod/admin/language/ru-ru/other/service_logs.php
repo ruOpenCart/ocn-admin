@@ -1,0 +1,20 @@
+<?php
+$_['service_logs_file'] = 'Журнал';
+$_['service_logs_level'] = 'Тип';
+$_['service_logs_all'] = 'Все файлы';
+$_['service_logs_any'] = 'Все типы';
+$_['service_logs_search'] = 'Текст сообщения';
+$_['service_logs_apply'] = 'Найти';
+$_['service_logs_reset'] = 'Сбросить';
+$_['service_logs_error'] = 'Ошибка';
+$_['service_logs_warning'] = 'Предупреждение';
+$_['service_logs_notice'] = 'Уведомление';
+$_['service_logs_info'] = 'Прочее';
+$_['service_logs_date'] = 'Дата записи';
+$_['service_logs_message'] = 'Сообщение';
+$_['service_logs_empty'] = 'Подходящих записей нет.';
+$_['service_logs_size'] = 'байт';
+$_['service_logs_changed'] = 'Изменён';
+$_['service_logs_failed'] = 'Часть журналов недоступна. Проверьте выбор файла и права на чтение.';
+$_['service_logs_limit'] = 'Показана выборка. Просматриваются последние 128 КиБ каждого из 16 последних файлов и до 100 совпадений. Выберите один файл, чтобы искать только в нём.';
+$_['service_logs_note'] = 'Новые записи сверху. Для записей OpenCart показана первая строка. Тип определяется по тексту. Не вводите секреты в поиск и проверяйте сообщения перед отправкой другим людям.';
