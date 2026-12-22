@@ -105,6 +105,19 @@ foreach (array_merge([
 	'admin/model/preview.php',
 	'admin/model/search.php',
 	'admin/model/tools.php',
+	'admin/controller/event/service.php',
+	'admin/language/en-gb/other/service.php',
+	'admin/language/en-gb/other/service_cache.php',
+	'admin/language/en-gb/other/service_logs.php',
+	'admin/language/ru-ru/other/service.php',
+	'admin/language/ru-ru/other/service_cache.php',
+	'admin/language/ru-ru/other/service_logs.php',
+	'admin/model/service_cache.php',
+	'admin/model/service_logs.php',
+	'admin/view/template/event/service.twig',
+	'admin/view/template/event/service_cache.twig',
+	'admin/view/template/event/service_cron.twig',
+	'admin/view/template/event/service_logs.twig',
 	'admin/view/javascript/admin.js',
 	'admin/view/javascript/appearance.js',
 	'catalog/controller/event/telephone.php',
@@ -211,7 +224,7 @@ function assertSelfContained(string $stagingDir): void {
 
 		$content = (string)file_get_contents($item->getPathname());
 
-		if (preg_match('~ocn_theme_ai_simple|DIR_EXTENSION\s*\.\s*[\'"](?!ocn_admin/)[a-z]~', $content, $match)) {
+		if (preg_match('~ocn_theme_ai_simple|DIR_EXTENSION\s*\.\s*[\'"](?!ocn_admin/|ocmod[\'"])[a-z]~', $content, $match)) {
 			fwrite(STDERR, 'Ссылка на чужой пакет: ' . $match[0] . ' в ' . substr($item->getPathname(), strlen($stagingDir) + 1) . PHP_EOL);
 			exit(1);
 		}
