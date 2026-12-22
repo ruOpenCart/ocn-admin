@@ -29,8 +29,8 @@ class Extensions extends \Opencart\System\Engine\Controller {
 				return null;
 			}
 			$rows = $this->db->query("SELECT i.code, i.version, r.report FROM {$p}extension_install i
-				JOIN {$p}ocn_releases r ON r.code=i.code
-				LEFT JOIN {$p}ocn_snapshots s ON s.code=i.code AND s.slot='pending'
+				JOIN {$p}ocn_releases r ON r.code=CAST(i.code AS BINARY)
+				LEFT JOIN {$p}ocn_snapshots s ON s.code=CAST(i.code AS BINARY) AND s.slot='pending'
 				WHERE i.status=1 AND s.code IS NULL")->rows;
 		} catch (\Throwable $e) {
 			return null;

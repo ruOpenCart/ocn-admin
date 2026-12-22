@@ -1,3 +1,13 @@
+{% if demo_pending|default('') %}
+  <div class="alert alert-warning">{{ service_demo_interrupted }}</div>
+  {% if can_demo %}
+    <form method="post" action="{{ action }}" data-risk="{{ service_demo_recover_risk|escape }}">
+      <input type="hidden" name="op" value="demoRecover">
+      <input type="hidden" name="revision" value="{{ demo_pending|escape }}">
+      <button type="submit" class="btn btn-primary">{{ service_demo_recover }}</button>
+    </form>
+  {% endif %}
+{% else %}
 {% set groups = ['products', 'categories', 'manufacturers', 'banners', 'images'] %}
 {% if demo_backup %}
   <div class="border rounded p-3 mb-3 d-flex flex-wrap gap-3 align-items-center">
@@ -107,3 +117,4 @@
   {% endif %}
 {% endif %}
 {% if not can_demo %}<p class="text-body-secondary mt-3 mb-0">{{ service_demo_readonly }}</p>{% endif %}
+{% endif %}

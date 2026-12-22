@@ -50,6 +50,49 @@ class DemoImages extends \Opencart\System\Engine\Model {
 		$this->transfer($files, $batch, true);
 	}
 
+	/** A process can die between a file move and the database commit. Keep a durable intent. */
+	private function marker(): string {
+		return rtrim(str_replace('\\', '/', DIR_STORAGE), '/') . '/ocn_demo_images/' . hash('sha256', DB_DATABASE . '/' . DB_PREFIX) . '.pending';
+	}
+
+	public function pending(): ?array {
+		$path = $this->marker();
+		if (!is_file($path)) return null;
+		if (!$this->regular($path)) throw new RuntimeException(self::CONFLICT);
+		$json = file_get_contents($path);
+		$data = json_decode($json, true, 4, JSON_THROW_ON_ERROR);
+		if (!preg_match('/^[a-f0-9]{32}$/D', $data['batch'] ?? '') || empty($data['files'])) throw new RuntimeException(self::CONFLICT);
+		$data['revision'] = hash('sha256', $json);
+		return $data;
+	}
+
+	public function finish(): void {
+		if (is_file($this->marker()) && !@unlink($this->marker())) throw new RuntimeException(self::CONFLICT);
+	}
+
+	public function guarded(array $files, string $batch, bool $restore): void {
+		$this->transfer($files, $batch, $restore, true);
+	}
+
+	/** Reconcile only still-missing destinations. Never replace a file at either end. */
+	public function reconcile(array $intent, bool $archived): void {
+		$batch = $intent['batch'];
+		$pending = [];
+		foreach ($intent['files'] as $path=>$hash) {
+			if (!$this->valid($path, $hash)) throw new RuntimeException(self::CONFLICT);
+			$copy = dirname($this->marker()) . '/' . hash('sha256', $batch . ':' . $path) . '.bin';
+			$file = $this->live($path);
+			$target = $archived ? $copy : $file;
+			if (!file_exists($target)) {
+				$pending[$path] = $hash;
+			} elseif (!$this->regular($target) || hash_file('sha256', $target) !== $hash || file_exists($archived ? $file : $copy)) {
+				throw new RuntimeException(self::CONFLICT);
+			}
+		}
+		$this->transfer($pending, $batch, !$archived);
+		$this->finish();
+	}
+
 	private function valid(mixed $path, mixed $hash): bool {
 		return is_string($path) && is_string($hash) && preg_match('~^[a-f0-9]{64}$~D', $hash)
 			&& preg_match('~^catalog/demo/(?:[a-z0-9_-]+/)*[a-z0-9_-]+\.(?:png|jpe?g|gif|webp)$~iD', $path)
@@ -77,7 +120,7 @@ class DemoImages extends \Opencart\System\Engine\Model {
 		}
 	}
 
-	private function transfer(array $files, string $batch, bool $restore): void {
+	private function transfer(array $files, string $batch, bool $restore, bool $guard = false): void {
 		if (!$files) {
 			return;
 		}
@@ -99,6 +142,18 @@ class DemoImages extends \Opencart\System\Engine\Model {
 			[$source, $target] = $restore ? [$copy, $file] : [$file, $copy];
 			$this->check($source, $target, $hash);
 			$plan[] = [$source, $target, $hash];
+		}
+		if ($guard) {
+			$marker = $this->marker();
+			$json = json_encode(compact('batch','files'), JSON_THROW_ON_ERROR);
+			$stream = @fopen($marker, 'xb');
+			if (!$stream) throw new RuntimeException(self::CONFLICT);
+			$written = fwrite($stream, $json) === strlen($json) && fflush($stream) && fsync($stream);
+			fclose($stream);
+			if (!$written) {
+				$this->finish();
+				throw new RuntimeException(self::CONFLICT);
+			}
 		}
 		try {
 			foreach ($plan as [$source, $target, $hash]) {

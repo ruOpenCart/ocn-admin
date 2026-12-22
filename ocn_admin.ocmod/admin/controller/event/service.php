@@ -16,6 +16,16 @@ class Service extends \Opencart\System\Engine\Controller {
 				$tabs[$key] = $this->url->link(self::ROUTE . '.service', 'user_token=' . $token . '&tab=' . $key);
 			}
 		}
+		$canDemo = true;
+		$viewDemo = defined('OCN_RE_VERSION');
+		foreach (['tool/backup','catalog/product','catalog/category','catalog/manufacturer','design/banner','common/filemanager','extension/module','design/layout','design/seo_url'] as $permission) {
+			$viewDemo = $viewDemo && $this->user->hasPermission('access', $permission);
+			$canDemo = $canDemo && $this->user->hasPermission('modify', $permission);
+		}
+		if ($viewDemo) {
+			$this->load->language('extension/ocn_admin/other/service_demo');
+			$tabs['demo'] = $this->url->link(self::ROUTE . '.service', 'user_token=' . $token . '&tab=demo');
+		}
 		$tab = $get['tab'] ?? array_key_first($tabs);
 		if (!$this->user->isLogged() || !$token || $token !== ($get['user_token'] ?? null)
 			|| !$this->user->hasPermission('access', self::ROUTE) || !$this->config->get('other_admin_status')
@@ -28,22 +38,27 @@ class Service extends \Opencart\System\Engine\Controller {
 		$this->load->language('extension/ocn_admin/kit/risk');
 		$action = $tabs[$tab];
 		$data = [
-			'tabs' => $tabs, 'tab' => $tab, 'action' => $action, 'tab_url' => $action,
+			'can_demo' => $canDemo, 'tabs' => $tabs, 'tab' => $tab, 'action' => $action, 'tab_url' => $action,
 			'route' => self::ROUTE . '.service', 'user_token' => $token, 'index_url' => 'index.php',
 			'can_clear' => $this->user->hasPermission('modify', 'common/developer'),
 			'can_manage' => $this->user->hasPermission('modify', 'marketplace/cron'),
 			'can_refresh' => $this->user->hasPermission('access', 'marketplace/modification') && $this->user->hasPermission('modify', 'marketplace/modification'),
 			'scheduler' => class_exists(ReScheduler::class)
 		];
-		if (($this->request->server['REQUEST_METHOD'] ?? '') === 'POST') {
+		$isPost = ($this->request->server['REQUEST_METHOD'] ?? '') === 'POST';
+		$preview = $isPost && $tab === 'demo' && ($this->request->post['op'] ?? '') === 'demoPreview';
+		if ($tab === 'demo') {
+			$this->load->model('extension/ocn_admin/service_demo');
+		}
+		if ($isPost && !$preview) {
 			try {
 				$this->session->data['service_notice'] = ['success', $this->change($data, $this->request->post)];
 			} catch (\Throwable $e) {
-				$key = in_array($e->getMessage(), ['busy', 'stale', 'disabled', 'unsupported', 'permission', 'failed'], true) ? $e->getMessage() : 'error';
+				$key = in_array($e->getMessage(), ['busy', 'stale', 'disabled', 'unsupported', 'permission', 'failed','service_demo_stale','service_demo_conflict','service_demo_empty'], true) ? $e->getMessage() : 'error';
 				if ($key === 'error') {
 					$this->log->write('OCN Admin service ' . $tab . ' ' . get_class($e) . ' ' . basename($e->getFile()) . ' ' . $e->getLine());
 				}
-				$this->session->data['service_notice'] = ['danger', $this->language->get('service_' . $key)];
+				$this->session->data['service_notice'] = ['danger', $this->language->get(str_starts_with($key, 'service_demo_') ? $key : 'service_' . $key)];
 			}
 			$this->response->redirect($action, 303);
 			return;
@@ -59,6 +74,19 @@ class Service extends \Opencart\System\Engine\Controller {
 				if ($this->user->hasPermission('access', 'marketplace/modification')) {
 					$data['modifications'] = $this->url->link('marketplace/modification', 'user_token=' . $token);
 				}
+			} elseif ($tab === 'demo') {
+				$model = $this->model_extension_ocn_admin_service_demo;
+				$data['demo_pending'] = $model->interruption();
+				$data['demo_backup'] = $model->latest();
+				if ($preview) {
+					$groups = $this->request->post['groups'] ?? [];
+					if (is_array($groups) && $groups) {
+						$data += $model->preview($groups);
+					} else {
+						$data['notice'] = ['warning', $this->language->get('service_demo_empty')];
+					}
+				}
+				$data += ['demo_ticket'=>'', 'demo_groups'=>[], 'demo_selected'=>[]];
 			} elseif ($tab === 'logs') {
 				$this->load->language('extension/ocn_admin/other/service_logs');
 				$this->load->model('extension/ocn_admin/service_logs');
@@ -107,6 +135,11 @@ class Service extends \Opencart\System\Engine\Controller {
 			throw new \RuntimeException('permission');
 		}
 		$op = $post['op'] ?? '';
+		if ($data['tab'] === 'demo' && $data['can_demo'] && in_array($op, ['demoApply','demoRestore','demoRecover'], true)) {
+			$this->model_extension_ocn_admin_service_demo->change($post);
+			if ($op === 'demoRecover') return $this->language->get('service_demo_recovered');
+			return $this->language->get($op === 'demoApply' ? 'service_demo_done' : 'service_demo_restored');
+		}
 		if ($data['tab'] === 'cache' && $op === 'clear' && $data['can_clear']) {
 			$this->load->model('extension/ocn_admin/service_cache');
 			$result = $this->model_extension_ocn_admin_service_cache->clear((string)($post['group'] ?? ''));
