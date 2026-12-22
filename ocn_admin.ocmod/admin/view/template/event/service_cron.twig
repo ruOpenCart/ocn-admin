@@ -1,0 +1,70 @@
+{% if not scheduler %}
+  <p>{{ service_original }}</p>
+  <a class="btn btn-primary" href="{{ stock }}">{{ service_stock }}</a>
+{% else %}
+  <div class="d-flex flex-wrap justify-content-between gap-2 align-items-center mb-3">
+    <h2 class="h5 m-0">{{ service_jobs }} ({{ jobs|length }})</h2>
+    <span class="text-body-secondary">{{ service_heartbeat }} <strong>{{ heartbeat_label }}</strong> · {{ zone|escape }}</span>
+  </div>
+  {% if not heartbeat or clock - heartbeat > 900 %}
+    <div class="alert alert-warning"><i class="fa-solid fa-triangle-exclamation me-2"></i>{{ service_late }}</div>
+  {% endif %}
+  <div class="border rounded p-3 mb-3 bg-body-tertiary">
+    <label for="service-command" class="form-label fw-bold">{{ service_command }}</label>
+    <input id="service-command" class="form-control font-monospace" readonly value="{{ command|escape }}" onfocus="this.select()">
+    <small class="text-body-secondary">{{ service_command_help }}</small>
+  </div>
+  <div class="table-responsive">
+    <table class="table align-middle">
+      <thead><tr>
+        <th>{{ service_job }}</th><th>{{ service_cycle }}</th><th>{{ service_last }}</th><th>{{ service_next }}</th>
+        <th>{{ service_duration }}</th><th>{{ service_result }}</th><th class="text-end">{{ service_actions }}</th>
+      </tr></thead>
+      <tbody>
+        {% for job in jobs %}
+          <tr>
+            <th scope="row">{{ _context['service_code_' ~ job.code]|default(job.code)|escape }}
+              <small class="fw-normal d-block text-body-secondary text-break">{{ job.action|escape }}</small>
+            </th>
+            <td>{{ _context['service_cycle_' ~ job.cycle]|default(job.cycle)|escape }}<br>
+              <span class="{{ job.status ? 'text-success' : 'text-body-secondary' }}">{{ job.status ? service_on : service_off }}</span>
+            </td>
+            <td>{{ job.last_label }}</td>
+            <td>{% if job.next and job.next < clock %}<span class="text-warning-emphasis">{{ service_due }}</span>{% else %}{{ job.next_label }}{% endif %}</td>
+            <td>{{ job.duration is null ? '—' : job.duration ~ ' ' ~ service_ms }}</td>
+            <td><span class="badge text-bg-{{ colors[job.state] }}">{{ _context['service_state_' ~ job.state] }}</span>
+              {% if job.state == 'stuck' %}<small class="d-block text-danger">{{ service_stuck }}</small>{% endif %}
+            </td>
+            <td>
+              {% if can_manage %}
+                <div class="d-flex flex-wrap justify-content-end gap-2">
+                  {% for op in (job.status ? ['run','disable'] : ['enable']) %}
+                    <form method="post" action="{{ action }}" class="m-0" data-risk="{{ job.code|escape }} · {{ _context['service_risk_' ~ op]|escape }}">
+                      <input type="hidden" name="op" value="{{ op }}">
+                      <input type="hidden" name="cron_id" value="{{ job.cron_id }}">
+                      <input type="hidden" name="revision" value="{{ job.revision }}">
+                      <button class="btn btn-sm text-nowrap {{ op == 'run' ? 'btn-primary' : 'btn-outline-secondary' }}" type="submit" {% if job.state == 'running' %}disabled{% endif %}>{{ _context['service_' ~ op] }}</button>
+                    </form>
+                  {% endfor %}
+                </div>
+              {% else %}—{% endif %}
+            </td>
+          </tr>
+        {% else %}<tr><td colspan="7">{{ service_empty }}</td></tr>{% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <h2 class="h5 mt-4">{{ service_history }}</h2>
+  <div class="table-responsive">
+    <table class="table align-middle">
+      <thead><tr><th>{{ service_last }}</th><th>{{ service_job }}</th><th>{{ service_origin }}</th><th>{{ service_duration }}</th><th>{{ service_result }}</th></tr></thead>
+      <tbody>
+        {% for run in runs %}
+          <tr><td>{{ run.started_label }}</td><td>{{ run.code|escape }}</td><td>{{ run.manual ? service_manual : service_auto }}</td>
+            <td>{{ run.duration is null ? '—' : run.duration ~ ' ' ~ service_ms }}</td>
+            <td><span class="badge text-bg-{{ colors[run.state] }}">{{ _context['service_state_' ~ run.state] }}</span> {{ run.error|escape }}</td></tr>
+        {% else %}<tr><td colspan="5" class="text-body-secondary">{{ service_empty }}</td></tr>{% endfor %}
+      </tbody>
+    </table>
+  </div>
+{% endif %}

@@ -32,6 +32,12 @@
           {% endif %}
           <td class="text-end">
             {% if group == 'modifications' and modifications %}
+              {% if can_refresh and row.available %}
+                <form class="d-inline" method="post" action="{{ action }}" data-risk="{{ service_risk_refresh|escape }}">
+                  <input type="hidden" name="op" value="refresh">
+                  <button type="submit" class="btn btn-sm btn-outline-primary">{{ service_refresh }}</button>
+                </form>
+              {% endif %}
               <a class="btn btn-outline-primary btn-sm" href="{{ modifications }}">{{ service_cache_open }}</a>
             {% elseif group != 'modifications' and can_clear and row.available %}
               <form method="post" action="{{ action }}" data-risk="{{ _context['service_cache_risk_' ~ group]|escape }}" class="m-0">

@@ -233,6 +233,10 @@ class Admin extends \Opencart\System\Engine\Controller {
 		$this->response->setOutput(json_encode($result, JSON_INVALID_UTF8_SUBSTITUTE));
 	}
 
+	public function service(): void {
+		$this->load->controller('extension/ocn_admin/event/service');
+	}
+
 	public function search(): void {
 		$this->toolbar('search');
 	}
@@ -266,9 +270,13 @@ class Admin extends \Opencart\System\Engine\Controller {
 					$query = is_string($post['q'] ?? null) ? trim($post['q']) : '';
 					$result = ['results' => $this->model_extension_ocn_admin_search->find($query)];
 				} elseif ($action === 'cache' && ($post['clear'] ?? '') === '1') {
-					$this->load->model('extension/ocn_admin/tools');
-					$count = $this->model_extension_ocn_admin_tools->clear();
-					$result = ['success' => sprintf($this->language->get('ocn_tools_cleared'), $count), 'files' => $count];
+					$this->load->model('extension/ocn_admin/service_cache');
+					$cache = $this->model_extension_ocn_admin_service_cache;
+					$system = $cache->clear('system');
+					$twig = $cache->clear('twig');
+					$count = $system['count'] + $twig['count'];
+					$bytes = $system['bytes'] + $twig['bytes'];
+					$result = ['success' => sprintf($this->language->get('ocn_tools_cleared'), $count, $bytes), 'files' => $count, 'bytes' => $bytes];
 				} elseif ($action === 'maintenance' && in_array($post['expected'] ?? null, ['0', '1'], true)
 					&& in_array($post['enabled'] ?? null, ['0', '1'], true) && $post['enabled'] !== $post['expected']) {
 					$this->load->model('extension/ocn_admin/tools');

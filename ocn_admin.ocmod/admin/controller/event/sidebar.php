@@ -24,6 +24,10 @@ class Sidebar extends \Opencart\System\Engine\Controller {
 			return;
 		}
 
+		if ($active && !$editor && $this->config->get('other_admin_tools') && $this->user->hasPermission('access', 'extension/ocn_admin/other/admin')) {
+			$this->addService($data);
+		}
+
 		foreach ($data['menus'] ?? [] as $index => $section) {
 			if (($section['id'] ?? '') !== 'menu-ocn') {
 				continue;
@@ -123,5 +127,32 @@ class Sidebar extends \Opencart\System\Engine\Controller {
 			}
 		}
 		return 'more';
+	}
+
+	private function addService(array &$data): void {
+		if (!$this->user->hasPermission('access', 'common/developer') && !$this->user->hasPermission('access', 'marketplace/cron')
+			&& !$this->user->hasPermission('access', 'tool/log')) {
+			return;
+		}
+		foreach ($data['menus'] ?? [] as $i => $menu) {
+			if (($menu['id'] ?? '') === 'menu-system') {
+				$this->load->language('extension/ocn_admin/other/service');
+				$link = [
+					'name' => $this->language->get('service_title'),
+					'href' => $this->url->link('extension/ocn_admin/other/admin.service', 'user_token=' . $this->session->data['user_token']),
+					'children' => []
+				];
+				foreach ($menu['children'] as $j => $group) {
+					foreach ($group['children'] ?? [] as $child) {
+						if (preg_match('~[?&]route=tool/(upgrade|backup|upload|log)(&|$)~', rawurldecode(html_entity_decode($child['href'] ?? '')))) {
+							array_unshift($data['menus'][$i]['children'][$j]['children'], $link);
+							return;
+						}
+					}
+				}
+				$data['menus'][$i]['children'][] = $link;
+				break;
+			}
+		}
 	}
 }

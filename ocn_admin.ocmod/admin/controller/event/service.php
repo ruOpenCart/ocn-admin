@@ -1,0 +1,164 @@
+<?php
+namespace Opencart\Admin\Controller\Extension\OcnAdmin\Event;
+
+use Opencart\System\Library\ReScheduler;
+
+class Service extends \Opencart\System\Engine\Controller {
+	private const ROUTE = 'extension/ocn_admin/other/admin';
+	private const TABS = ['cache' => 'common/developer', 'cron' => 'marketplace/cron', 'logs' => 'tool/log'];
+
+	public function index(): void {
+		$token = $this->session->data['user_token'] ?? '';
+		$get = $this->request->get;
+		$tabs = [];
+		foreach (self::TABS as $key => $permission) {
+			if ($this->user->hasPermission('access', $permission)) {
+				$tabs[$key] = $this->url->link(self::ROUTE . '.service', 'user_token=' . $token . '&tab=' . $key);
+			}
+		}
+		$tab = $get['tab'] ?? array_key_first($tabs);
+		if (!$this->user->isLogged() || !$token || $token !== ($get['user_token'] ?? null)
+			|| !$this->user->hasPermission('access', self::ROUTE) || !$this->config->get('other_admin_status')
+			|| !$this->config->get('other_admin_tools') || !is_string($tab) || !isset($tabs[$tab])) {
+			$this->response->setOutput($this->load->controller('error/permission'));
+			return;
+		}
+		$this->response->addHeader('Cache-Control: no-store');
+		$this->load->language('extension/ocn_admin/other/service');
+		$this->load->language('extension/ocn_admin/kit/risk');
+		$action = $tabs[$tab];
+		$data = [
+			'tabs' => $tabs, 'tab' => $tab, 'action' => $action, 'tab_url' => $action,
+			'route' => self::ROUTE . '.service', 'user_token' => $token, 'index_url' => 'index.php',
+			'can_clear' => $this->user->hasPermission('modify', 'common/developer'),
+			'can_manage' => $this->user->hasPermission('modify', 'marketplace/cron'),
+			'can_refresh' => $this->user->hasPermission('access', 'marketplace/modification') && $this->user->hasPermission('modify', 'marketplace/modification'),
+			'scheduler' => class_exists(ReScheduler::class)
+		];
+		if (($this->request->server['REQUEST_METHOD'] ?? '') === 'POST') {
+			try {
+				$this->session->data['service_notice'] = ['success', $this->change($data, $this->request->post)];
+			} catch (\Throwable $e) {
+				$key = in_array($e->getMessage(), ['busy', 'stale', 'disabled', 'unsupported', 'permission', 'failed'], true) ? $e->getMessage() : 'error';
+				if ($key === 'error') {
+					$this->log->write('OCN Admin service ' . $tab . ' ' . get_class($e) . ' ' . basename($e->getFile()) . ' ' . $e->getLine());
+				}
+				$this->session->data['service_notice'] = ['danger', $this->language->get('service_' . $key)];
+			}
+			$this->response->redirect($action, 303);
+			return;
+		}
+		$data['notice'] = $this->session->data['service_notice'] ?? [];
+		unset($this->session->data['service_notice']);
+		$this->document->setTitle($this->language->get('service_title'));
+		try {
+			if ($tab === 'cache') {
+				$this->load->language('extension/ocn_admin/other/service_cache');
+				$this->load->model('extension/ocn_admin/service_cache');
+				$data['stats'] = $this->model_extension_ocn_admin_service_cache->stats();
+				if ($this->user->hasPermission('access', 'marketplace/modification')) {
+					$data['modifications'] = $this->url->link('marketplace/modification', 'user_token=' . $token);
+				}
+			} elseif ($tab === 'logs') {
+				$this->load->language('extension/ocn_admin/other/service_logs');
+				$this->load->model('extension/ocn_admin/service_logs');
+				$data += $this->model_extension_ocn_admin_service_logs->read($get);
+			} else {
+				$data['stock'] = $this->url->link('marketplace/cron', 'user_token=' . $token);
+				if ($data['scheduler']) {
+					$data += (new ReScheduler($this->registry))->overview();
+					$data['colors'] = ['idle' => 'secondary', 'success' => 'success', 'running' => 'primary', 'error' => 'danger', 'stuck' => 'warning'];
+					foreach ($data['runs'] as &$run) {
+						$run['error'] = match ($run['error'] ?? '') {
+							'' => '',
+							'Unsupported cron action' => $this->language->get('service_err_route'),
+							'Interrupted' => $this->language->get('service_err_interrupted'),
+							default => $this->language->get('service_err_handler')
+						};
+					}
+					unset($run);
+					$data['clock'] = time();
+					$data['zone'] = date_default_timezone_get();
+					$data['command'] = "* * * * * php " . escapeshellarg(DIR_OPENCART . 'cron.php');
+					foreach (['jobs' => ['last','next'], 'runs' => ['started']] as $list => $fields) {
+						foreach ($data[$list] as &$row) {
+							foreach ($fields as $field) {
+								$row[$field . '_label'] = $row[$field] ? date('d.m.Y H:i:s', $row[$field]) : '—';
+							}
+						}
+						unset($row);
+					}
+					$data['heartbeat_label'] = $data['heartbeat'] ? date('d.m.Y H:i:s', $data['heartbeat']) : '—';
+				}
+			}
+			$data['body'] = $this->load->view('extension/ocn_admin/event/service_' . $tab, $data);
+		} catch (\Throwable $e) {
+			$this->log->write('OCN Admin service ' . $tab . ' ' . get_class($e) . ' ' . basename($e->getFile()) . ' ' . $e->getLine());
+			$data['notice'] = ['danger', $this->language->get('service_error')];
+		}
+		$data['header'] = $this->load->controller('common/header');
+		$data['column_left'] = $this->load->controller('common/column_left');
+		$data['footer'] = $this->load->controller('common/footer');
+		$this->response->setOutput($this->load->view('extension/ocn_admin/event/service', $data));
+	}
+
+	private function change(array $data, array $post): string {
+		if (($post['ocn_risk_ack'] ?? null) !== '1') {
+			throw new \RuntimeException('permission');
+		}
+		$op = $post['op'] ?? '';
+		if ($data['tab'] === 'cache' && $op === 'clear' && $data['can_clear']) {
+			$this->load->model('extension/ocn_admin/service_cache');
+			$result = $this->model_extension_ocn_admin_service_cache->clear((string)($post['group'] ?? ''));
+			return sprintf($this->language->get('service_freed'), $result['count'], number_format($result['bytes'], 0, '.', ' '));
+		}
+		if ($data['tab'] === 'cache' && $op === 'refresh' && $data['can_refresh']) {
+			return $this->refresh();
+		}
+		if ($data['tab'] !== 'cron' || !$data['can_manage'] || !$data['scheduler']
+			|| !in_array($op, ['run', 'enable', 'disable'], true) || !is_string($post['revision'] ?? null)
+			|| !is_string($post['cron_id'] ?? null) || !ctype_digit($post['cron_id'])) {
+			throw new \RuntimeException('permission');
+		}
+		$id = (int)$post['cron_id'];
+		if ($op === 'run') {
+			$this->load->model('setting/store');
+			$store = $this->model_setting_store->createStoreInstance();
+			if (!(new ReScheduler($store))->run($id, $post['revision'])) {
+				throw new \RuntimeException('failed');
+			}
+		} else {
+			(new ReScheduler($this->registry))->toggle($id, $post['revision'], $op === 'enable');
+		}
+		return $this->language->get('service_done_' . $op);
+	}
+
+	/** Let the native compiler rebuild active overrides, never leave the directory intentionally empty. */
+	private function refresh(): string {
+		$dir = DIR_EXTENSION . 'ocmod';
+		if (is_link($dir)) {
+			throw new \RuntimeException('unsupported');
+		}
+		if (is_dir($dir)) {
+			foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($dir, \FilesystemIterator::SKIP_DOTS), \RecursiveIteratorIterator::SELF_FIRST) as $file) {
+				if ($file->isLink() || !$file->isWritable()) {
+					throw new \RuntimeException('unsupported');
+				}
+			}
+		}
+		$this->load->model('setting/setting');
+		$before = $this->model_setting_setting->getValue('config_maintenance');
+		$this->config->set('config_maintenance', $before);
+		try {
+			$this->load->controller('marketplace/modification.refresh');
+			if (empty(json_decode($this->response->getOutput(), true)['success'])) {
+				throw new \RuntimeException('write');
+			}
+		} finally {
+			if ($this->model_setting_setting->getValue('config_maintenance') !== $before) {
+				$this->model_setting_setting->editValue('config', 'config_maintenance', $before);
+			}
+		}
+		return $this->language->get('service_refreshed');
+	}
+}

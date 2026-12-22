@@ -43,8 +43,15 @@ class Toolbar extends \Opencart\System\Engine\Controller {
 					$controls[$action . '_url'] = $this->url->link(self::ROUTE . '.' . $action, $token);
 				}
 			}
-			if ($actions || $controls['maintenance'] || isset($controls['maintenance_url']) || isset($controls['cache_url'])) {
+			foreach (['common/developer', 'marketplace/cron', 'tool/log'] as $permission) {
+				if ($this->user->hasPermission('access', $permission)) {
+					$controls['service_url'] = $this->url->link(self::ROUTE . '.service', $token);
+					break;
+				}
+			}
+			if (isset($controls['service_url']) || $actions || $controls['maintenance'] || isset($controls['maintenance_url']) || isset($controls['cache_url'])) {
 				$this->load->language('extension/ocn_admin/event/tools');
+				$this->load->language('extension/ocn_admin/kit/risk', 'ocn_quick');
 				$tools = $this->load->view('extension/ocn_admin/event/tools', $controls);
 				$assets .= $this->assets('tools');
 			}

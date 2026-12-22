@@ -1,0 +1,40 @@
+{{ header }}{{ column_left }}
+<div id="content">
+  <div class="page-header"><div class="container-fluid"><h1>{{ service_title }}</h1></div></div>
+  <div class="container-fluid" id="ocn-service">
+    {% if notice %}<div class="alert alert-{{ notice[0] }}" role="alert">{{ notice[1]|escape }}</div>{% endif %}
+    <div class="card">
+      <div class="card-header p-0">
+        <nav class="nav nav-tabs card-header-tabs m-0" aria-label="{{ service_title }}">
+          {% for key, link in tabs %}
+            <a class="nav-link py-3 px-4{% if key == tab %} active{% endif %}" href="{{ link }}"{% if key == tab %} aria-current="page"{% endif %}>
+              <i class="fa-solid fa-{{ {cache:'broom',cron:'clock',logs:'file-lines'}[key] }} me-1" aria-hidden="true"></i> {{ _context['service_tab_' ~ key] }}
+            </a>
+          {% endfor %}
+        </nav>
+      </div>
+      <div class="card-body">{{ body }}</div>
+    </div>
+    <p class="text-body-secondary small mt-3">{{ service_notice }}</p>
+  </div>
+</div>
+<script>
+(() => {
+  const root = document.getElementById('ocn-service')
+  root.addEventListener('submit', event => {
+    const form = event.target
+    if (!form.hasAttribute('data-risk')) return
+    if (form.dataset.sent || !window.confirm(form.dataset.risk + '\n\n' + {{ text_risk_ack|json_encode|raw }})) {
+      event.preventDefault()
+      return
+    }
+    form.dataset.sent = '1'
+    const ack = document.createElement('input')
+    ack.type = 'hidden'
+    ack.name = 'ocn_risk_ack'
+    ack.value = '1'
+    form.append(ack)
+  })
+})()
+</script>
+{{ footer }}

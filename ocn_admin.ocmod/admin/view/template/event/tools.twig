@@ -19,8 +19,11 @@
     {% elseif maintenance %}
       <span class="dropdown-item-text">{{ ocn_tools_closed }}</span>
     {% endif %}
+    {% if service_url %}
+      <a href="{{ service_url }}" class="dropdown-item"><i class="fa-solid fa-toolbox fa-fw me-2" aria-hidden="true"></i>{{ ocn_tools_service }}</a>
+    {% endif %}
     {% if cache_url %}
-      <button type="button" class="dropdown-item" data-cache-url="{{ cache_url }}" data-confirm="{{ ocn_tools_confirm|escape }}"><i class="fa-solid fa-broom fa-fw me-2" aria-hidden="true"></i>{{ ocn_tools_clear }}</button>
+      <button type="button" class="dropdown-item" data-cache-url="{{ cache_url }}" data-confirm="{{ ocn_tools_confirm|escape }}&#10;&#10;{{ ocn_quick_text_risk_ack|escape }}"><i class="fa-solid fa-broom fa-fw me-2" aria-hidden="true"></i>{{ ocn_tools_clear }}</button>
     {% endif %}
   </div>
 </li>
