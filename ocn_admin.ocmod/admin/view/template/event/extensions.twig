@@ -1,16 +1,30 @@
 <div id="ocn-extension-search" class="row g-2 align-items-center my-3" role="search" aria-label="{{ ocn_ext_title }}">
-  <div class="col-12 col-md">
+  <div class="col-12 col-xl">
     <div class="input-group">
       <span class="input-group-text"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i></span>
       <input type="search" class="form-control" placeholder="{{ ocn_ext_title }}" aria-label="{{ ocn_ext_title }}" autocomplete="off"/>
     </div>
   </div>
   <div class="col-12 col-md-auto">
-    <select class="form-select" aria-label="{{ ocn_ext_status }}">
+    <select class="form-select" autocomplete="off" aria-label="{{ ocn_ext_status }}">
       <option value="">{{ ocn_ext_all }}</option>
       <option value="installed">{{ ocn_ext_installed }}</option>
       <option value="available">{{ ocn_ext_available }}</option>
+      <option value="enabled">{{ ocn_ext_enabled }}</option>
+      <option value="disabled">{{ ocn_ext_disabled }}</option>
     </select>
+  </div>
+  <div class="col-auto">
+    <label class="form-check mb-0">
+      <input type="checkbox" class="form-check-input" id="ocn-filter-own" autocomplete="off"/>
+      <span class="form-check-label">{{ ocn_ext_ocn }}</span>
+    </label>
+  </div>
+  <div class="col-auto" title="{{ updates is null ? ocn_ext_unknown : ocn_ext_cached }}">
+    <label class="form-check mb-0">
+      <input type="checkbox" class="form-check-input" id="ocn-filter-updates" autocomplete="off" data-packages="{{ updates|default([])|join(' ')|escape }}"{% if updates is null %} disabled{% endif %}/>
+      <span class="form-check-label">{{ ocn_ext_updates }}</span>
+    </label>
   </div>
   <div class="col-auto"><button type="button" class="btn btn-outline-secondary">{{ ocn_ext_reset }}</button></div>
   <output class="col-auto text-body-secondary" aria-live="polite" data-label="{{ ocn_ext_found }}"></output>
