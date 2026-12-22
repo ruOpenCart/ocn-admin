@@ -1,5 +1,13 @@
 # OCN: Admin для OpenCart 4.1
 
+> **Вы используете это ПО на свой страх и риск. Автор не несёт никакой ответственности**
+>
+> Правки OCMOD и операции с файлами могут нарушить работу магазина или удалить изображения. Сначала проверьте действие на тестовом магазине. Применяйте изменения в действующем магазине, только если понимаете последствия. Перед опасной операцией сделайте независимую резервную копию файлов и базы данных.
+>
+> **You use this software at your own risk. The author accepts no liability whatsoever.**
+>
+> OCMOD changes and file operations can break the store or delete images. Test the action on a test store first. Proceed on a live store only if you understand the consequences. Make an independent backup of the files and database before any destructive action.
+
 [Версия 1.1.0-beta.2](CHANGELOG.md) · `ocn_admin.ocmod.zip` · [Выпуски](https://github.com/ruOpenCart/ocn-admin/releases)
 
 Модуль «OCN: Админка» добавляет поиск в шапку, фильтры товаров и заказов, менеджер изображений и редактор OCMOD. Функции подключаются через события OpenCart. Настройки можно менять независимо для каждой функции.
