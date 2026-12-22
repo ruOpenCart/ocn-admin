@@ -1,0 +1,109 @@
+{% set groups = ['products', 'categories', 'manufacturers', 'banners', 'images'] %}
+{% if demo_backup %}
+  <div class="border rounded p-3 mb-3 d-flex flex-wrap gap-3 align-items-center">
+    <div class="flex-grow-1">
+      <h2 class="h5">{{ service_demo_backup }} · {{ demo_backup.created|escape }}</h2>
+      <div class="d-flex flex-wrap gap-2 mb-2">
+        {% for key in groups %}
+          {% if demo_backup.counts[key]|default(0) %}
+            <span class="badge text-bg-secondary">{{ _context['service_demo_' ~ key] }} · {{ demo_backup.counts[key]|escape }}</span>
+          {% endif %}
+        {% endfor %}
+      </div>
+      <small class="text-body-secondary">{{ service_demo_order }}</small>
+    </div>
+    {% if can_demo %}
+      <form method="post" action="{{ action }}" data-risk="{{ service_demo_restore_risk|escape }}" class="m-0">
+        <input type="hidden" name="op" value="demoRestore">
+        <input type="hidden" name="revision" value="{{ demo_backup.revision|escape }}">
+        <button type="submit" class="btn btn-outline-primary"><i class="fa-solid fa-rotate-left me-1" aria-hidden="true"></i>{{ service_demo_restore }}</button>
+      </form>
+    {% endif %}
+  </div>
+{% endif %}
+{% if not demo_ticket %}
+  <form method="post" action="{{ action }}" class="m-0">
+    <input type="hidden" name="op" value="demoPreview">
+    <fieldset class="mb-3">
+      <legend class="h5">{{ service_demo_select }}</legend>
+      <p class="text-body-secondary">{{ service_demo_help }}</p>
+      <div class="row row-cols-1 row-cols-sm-2 row-cols-xl-3 g-2">
+        {% for key in groups %}
+          <div class="col">
+            <label class="d-flex align-items-center gap-2 border rounded p-3 m-0">
+              <input type="checkbox" class="form-check-input m-0" name="groups[]" value="{{ key }}"{% if key in demo_selected %} checked{% endif %}>
+              {{ _context['service_demo_' ~ key] }}
+            </label>
+          </div>
+        {% endfor %}
+      </div>
+    </fieldset>
+    <p>{{ service_demo_no_seed }}</p>
+    <button type="submit" class="btn btn-primary"><i class="fa-solid fa-eye me-1" aria-hidden="true"></i>{{ service_demo_preview }}</button>
+  </form>
+{% else %}
+  <div class="d-flex flex-wrap align-items-center justify-content-between mb-2 gap-2">
+    <h2 class="h5 m-0">{{ service_demo_preview }}</h2>
+    <a class="btn btn-outline-secondary btn-sm" href="{{ action }}">{{ service_demo_edit }}</a>
+  </div>
+  <p class="text-body-secondary">{{ service_demo_review }}</p>
+  {% set total = 0 %}
+  {% set skipped = 0 %}
+  {% for key in groups %}
+    {% if key in demo_selected %}
+      {% set rows = demo_groups[key].rows|default([]) %}
+      {% set blocked = 0 %}
+      {% for row in rows %}
+        {% if row.reason %}{% set blocked = blocked + 1 %}{% endif %}
+      {% endfor %}
+      {% set skipped = skipped + blocked %}
+      {% set total = total + (rows|length) - blocked %}
+      <details class="border rounded p-3 mb-2"{% if rows and rows|length <= 5 %} open{% endif %}>
+        <summary>
+          <strong class="me-2">{{ _context['service_demo_' ~ key] }}</strong>
+          <span class="badge text-bg-{{ rows|length > blocked ? 'danger' : 'secondary' }}">{{ service_demo_remove }} · {{ (rows|length) - blocked }}</span>
+          <span class="badge text-bg-secondary">{{ service_demo_skip }} · {{ blocked }}</span>
+        </summary>
+        {% if rows %}
+          <div class="table-responsive">
+            <table class="table table-sm align-middle mt-2 mb-0">
+              <thead><tr><th scope="col">ID</th><th scope="col">{{ service_demo_name }}</th><th scope="col">{{ service_demo_decision }}</th></tr></thead>
+              <tbody>
+                {% for row in rows %}
+                  <tr>
+                    <th scope="row" class="text-break">{{ row.id|escape }}</th>
+                    <td class="text-break">{{ row.name|escape }}</td>
+                    <td>
+                      {% if row.reason %}
+                        {{ service_demo_keep }} · {{ _context['service_demo_reason_' ~ row.reason]|default(service_demo_reason_unknown) }}
+                      {% else %}
+                        <span class="text-danger">{{ service_demo_remove }}</span>
+                      {% endif %}
+                    </td>
+                  </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        {% else %}
+          <p class="mt-2 mb-0 text-body-secondary">{{ service_demo_absent }}</p>
+        {% endif %}
+      </details>
+    {% endif %}
+  {% endfor %}
+  <p class="mt-3 fw-bold">{{ service_demo_total }} {{ total }} · {{ service_demo_skip }} {{ skipped }}</p>
+  {% if not total %}
+    <div class="alert alert-info">{{ service_demo_empty }} {{ service_demo_no_seed }}</div>
+  {% elseif can_demo %}
+    <div class="alert alert-warning">{{ service_demo_warning }}</div>
+    <form method="post" action="{{ action }}" data-risk="{{ service_demo_apply_risk|escape }}" class="m-0">
+      <input type="hidden" name="op" value="demoApply">
+      <input type="hidden" name="ticket" value="{{ demo_ticket|escape }}">
+      {% for key in groups %}
+        {% if key in demo_selected %}<input type="hidden" name="groups[]" value="{{ key }}">{% endif %}
+      {% endfor %}
+      <button type="submit" class="btn btn-danger">{{ service_demo_apply }} ({{ total }})</button>
+    </form>
+  {% endif %}
+{% endif %}
+{% if not can_demo %}<p class="text-body-secondary mt-3 mb-0">{{ service_demo_readonly }}</p>{% endif %}
