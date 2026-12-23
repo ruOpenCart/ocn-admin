@@ -1,4 +1,6 @@
-# OCN: Admin для OpenCart 4.1
+# <img src="images/icon.png" width="40" height="40" align="absmiddle" alt=""> OCN: Admin для OpenCart 4.1
+
+![OCN — Админка для OpenCart 4.1](images/banner.png)
 
 ## Производительность RE2
 
