@@ -7,7 +7,7 @@ class Sidebar extends \Opencart\System\Engine\Controller {
 	private const GROUPS = [
 		'storefront' => ['menu_builder', 'slider', 'wall', 'popular', 'benefits', 'collections', 'footer'],
 		'catalog' => ['search', 'filters', 'promotions', 'feedback', 'quick_order', 'restock'],
-		'services' => ['cdek', 'pochta', 'currency_cbr', 'metrika', 'yml'],
+		'services' => ['backup', 'cdek', 'pochta', 'currency_cbr', 'metrika', 'yml'],
 		'protection' => ['security', 'privacy', 'captcha_yandex'],
 		'more' => []
 	];
