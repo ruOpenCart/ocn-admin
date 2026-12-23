@@ -8,7 +8,7 @@
         <nav class="nav nav-tabs card-header-tabs m-0" aria-label="{{ service_title }}">
           {% for key, link in tabs %}
             <a class="nav-link py-3 px-4{% if key == tab %} active{% endif %}" href="{{ link }}"{% if key == tab %} aria-current="page"{% endif %}>
-              <i class="fa-solid fa-{{ {cache:'broom',cron:'clock',logs:'file-lines',demo:'box-open'}[key] }} me-1" aria-hidden="true"></i> {{ _context['service_tab_' ~ key] }}
+              <i class="fa-solid fa-{{ {cache:'broom',cron:'clock',logs:'file-lines',demo:'box-open',performance:'gauge-high'}[key] }} me-1" aria-hidden="true"></i> {{ _context['service_tab_' ~ key] }}
             </a>
           {% endfor %}
         </nav>

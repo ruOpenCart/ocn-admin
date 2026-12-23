@@ -1,0 +1,22 @@
+<?php
+$_['service_tab_performance'] = 'Performance';
+$_['perf_intro'] = 'Changes apply to all stores. Use the same button to undo each change.';
+$_['perf_index'] = 'Category index';
+$_['perf_index_help'] = 'Speeds up product counts in subcategories using category_path(path_id). Only the RE index can be removed.';
+$_['perf_sessions'] = 'Skip empty sessions';
+$_['perf_sessions_help'] = 'Reduces database writes for storefront visitors. Existing rows are not purged.';
+$_['perf_catalog'] = 'Faster product queries';
+$_['perf_catalog_help'] = 'For supported category queries, calculates prices and reviews only for the current page.';
+$_['perf_managed'] = 'RE index';
+$_['perf_missing'] = 'No index';
+$_['perf_external'] = 'Existing store index';
+$_['perf_conflict'] = 'Conflict. Changes blocked';
+$_['perf_on'] = 'Enabled';
+$_['perf_off'] = 'Disabled';
+$_['perf_do_on'] = 'Disable';
+$_['perf_do_off'] = 'Enable';
+$_['perf_do_managed'] = 'Remove index';
+$_['perf_do_missing'] = 'Create index';
+$_['service_perf_stale'] = 'State changed. Check the current settings.';
+$_['service_perf_done'] = 'Change applied.';
+$_['perf_risk'] = 'Index changes may temporarily lock the table. Compatibility issues may affect product listings and session data. Test on a staging store and make an independent backup first. Proceed only if you understand the consequences.';

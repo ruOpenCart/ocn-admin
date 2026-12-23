@@ -26,6 +26,10 @@ class Service extends \Opencart\System\Engine\Controller {
 			$this->load->language('extension/ocn_admin/other/service_demo');
 			$tabs['demo'] = $this->url->link(self::ROUTE . '.service', 'user_token=' . $token . '&tab=demo');
 		}
+		if (defined('OCN_RE_VERSION') && is_file(DIR_SYSTEM . 'library/re_index.php') && $this->user->hasPermission('access', 'setting/setting')) {
+			$this->load->language('extension/ocn_admin/other/service_performance');
+			$tabs['performance'] = $this->url->link(self::ROUTE . '.service', 'user_token=' . $token . '&tab=performance');
+		}
 		$tab = $get['tab'] ?? array_key_first($tabs);
 		if (!$this->user->isLogged() || !$token || $token !== ($get['user_token'] ?? null)
 			|| !$this->user->hasPermission('access', self::ROUTE) || !$this->config->get('other_admin_status')
@@ -38,6 +42,7 @@ class Service extends \Opencart\System\Engine\Controller {
 		$this->load->language('extension/ocn_admin/kit/risk');
 		$action = $tabs[$tab];
 		$data = [
+			'can_performance' => $this->user->hasPermission('modify', self::ROUTE) && $this->user->hasPermission('modify', 'setting/setting'),
 			'can_demo' => $canDemo, 'tabs' => $tabs, 'tab' => $tab, 'action' => $action, 'tab_url' => $action,
 			'route' => self::ROUTE . '.service', 'user_token' => $token, 'index_url' => 'index.php',
 			'can_clear' => $this->user->hasPermission('modify', 'common/developer'),
@@ -54,7 +59,7 @@ class Service extends \Opencart\System\Engine\Controller {
 			try {
 				$this->session->data['service_notice'] = ['success', $this->change($data, $this->request->post)];
 			} catch (\Throwable $e) {
-				$key = in_array($e->getMessage(), ['busy', 'stale', 'disabled', 'unsupported', 'permission', 'failed','service_demo_stale','service_demo_conflict','service_demo_empty'], true) ? $e->getMessage() : 'error';
+				$key = in_array($e->getMessage(), ['busy', 'stale', 'perf_stale', 'disabled', 'unsupported', 'permission', 'failed','service_demo_stale','service_demo_conflict','service_demo_empty'], true) ? $e->getMessage() : 'error';
 				if ($key === 'error') {
 					$this->log->write('OCN Admin service ' . $tab . ' ' . get_class($e) . ' ' . basename($e->getFile()) . ' ' . $e->getLine());
 				}
@@ -67,7 +72,10 @@ class Service extends \Opencart\System\Engine\Controller {
 		unset($this->session->data['service_notice']);
 		$this->document->setTitle($this->language->get('service_title'));
 		try {
-			if ($tab === 'cache') {
+			if ($tab === 'performance') {
+				$this->load->model('extension/ocn_admin/service_performance');
+				$data['perf_states'] = $this->model_extension_ocn_admin_service_performance->states();
+			} elseif ($tab === 'cache') {
 				$this->load->language('extension/ocn_admin/other/service_cache');
 				$this->load->model('extension/ocn_admin/service_cache');
 				$data['stats'] = $this->model_extension_ocn_admin_service_cache->stats();
@@ -135,6 +143,11 @@ class Service extends \Opencart\System\Engine\Controller {
 			throw new \RuntimeException('permission');
 		}
 		$op = $post['op'] ?? '';
+		if ($data['tab'] === 'performance' && $op === 'performance' && $data['can_performance']) {
+			$this->load->model('extension/ocn_admin/service_performance');
+			$this->model_extension_ocn_admin_service_performance->change($post);
+			return $this->language->get('service_perf_done');
+		}
 		if ($data['tab'] === 'demo' && $data['can_demo'] && in_array($op, ['demoApply','demoRestore','demoRecover'], true)) {
 			$this->model_extension_ocn_admin_service_demo->change($post);
 			if ($op === 'demoRecover') return $this->language->get('service_demo_recovered');

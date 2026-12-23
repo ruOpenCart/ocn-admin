@@ -1,0 +1,23 @@
+<div class="mb-3">
+  <h2 class="h5">{{ service_tab_performance }}</h2>
+  <p class="text-body-secondary">{{ perf_intro }}</p>
+</div>
+{% for id, state in perf_states %}
+  <div class="d-flex flex-wrap align-items-center gap-3 border-top py-3" id="re-perf-{{ id }}">
+    <div class="flex-grow-1" style="flex-basis: 24rem">
+      <h3 class="h6 mb-1">{{ _context['perf_' ~ id] }}</h3>
+      <div class="text-body-secondary">{{ _context['perf_' ~ id ~ '_help'] }}</div>
+    </div>
+    <span class="badge text-bg-{{ {managed:'success',on:'success',off:'secondary',missing:'secondary',external:'info',conflict:'warning'}[state] }}">{{ _context['perf_' ~ state] }}</span>
+    {% if can_performance and state in ['on','off','managed','missing'] %}
+      {% set label = _context['perf_do_' ~ state] %}
+      <form method="post" action="{{ action }}" data-risk="{{ (label ~ ' · ' ~ _context['perf_' ~ id] ~ '. ' ~ perf_risk)|escape }}">
+        <input type="hidden" name="op" value="performance"/>
+        <input type="hidden" name="target" value="{{ id }}"/>
+        <input type="hidden" name="state" value="{{ state }}"/>
+        <button type="submit" class="btn btn-outline-{{ state == 'managed' ? 'danger' : 'primary' }}" aria-label="{{ label }} · {{ _context['perf_' ~ id] }}">{{ label }}</button>
+      </form>
+    {% endif %}
+  </div>
+{% endfor %}
+<div class="alert alert-warning my-3">{{ perf_risk }}</div>
