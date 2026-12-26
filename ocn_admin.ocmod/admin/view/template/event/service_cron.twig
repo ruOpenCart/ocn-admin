@@ -14,6 +14,7 @@
     <input id="service-command" class="form-control font-monospace" readonly value="{{ command|escape }}" onfocus="this.select()">
     <small class="text-body-secondary">{{ service_command_help }}</small>
   </div>
+  {% if retry_supported %}<p class="text-body-secondary small">{{ service_retry_help }}</p>{% endif %}
   <div class="table-responsive">
     <table class="table align-middle">
       <thead><tr>
@@ -30,7 +31,8 @@
               <span class="{{ job.status ? 'text-success' : 'text-body-secondary' }}">{{ job.status ? service_on : service_off }}</span>
             </td>
             <td>{{ job.last_label }}</td>
-            <td>{% if job.next and job.next < clock %}<span class="text-warning-emphasis">{{ service_due }}</span>{% else %}{{ job.next_label }}{% endif %}</td>
+            <td>{% if job.next and job.next < clock %}<span class="text-warning-emphasis">{{ service_due }}</span>{% else %}{{ job.next_label }}{% endif %}
+              {% if job.retry_at %}<div class="text-warning-emphasis">{{ service_attempt }} {{ job.retry_attempt }} · {{ job.retry_at|date('d.m.Y H:i:s', zone) }}</div>{% endif %}</td>
             <td>{{ job.duration is null ? '—' : job.duration ~ ' ' ~ service_ms }}</td>
             <td><span class="badge text-bg-{{ colors[job.state] }}">{{ _context['service_state_' ~ job.state] }}</span>
               {% if job.state == 'stuck' %}<small class="d-block text-danger">{{ service_stuck }}</small>{% endif %}
@@ -38,7 +40,9 @@
             <td>
               {% if can_manage %}
                 <div class="d-flex flex-wrap justify-content-end gap-2">
-                  {% for op in (job.status ? ['run','disable'] : ['enable']) %}
+                  {% set ops = job.status ? ['run','disable'] : ['enable'] %}
+                  {% if job.retry_allowed %}{% set ops = ops|merge([job.retry_enabled ? 'retry_off' : 'retry_on']) %}{% endif %}
+                  {% for op in ops %}
                     <form method="post" action="{{ action }}" class="m-0" data-risk="{{ job.code|escape }} · {{ _context['service_risk_' ~ op]|escape }}">
                       <input type="hidden" name="op" value="{{ op }}">
                       <input type="hidden" name="cron_id" value="{{ job.cron_id }}">
@@ -60,7 +64,7 @@
       <thead><tr><th>{{ service_last }}</th><th>{{ service_job }}</th><th>{{ service_origin }}</th><th>{{ service_duration }}</th><th>{{ service_result }}</th></tr></thead>
       <tbody>
         {% for run in runs %}
-          <tr><td>{{ run.started_label }}</td><td>{{ run.code|escape }}</td><td>{{ run.manual ? service_manual : service_auto }}</td>
+          <tr><td>{{ run.started_label }}</td><td>{{ run.code|escape }}</td><td>{{ run.attempt ? service_attempt ~ ' ' ~ run.attempt : (run.manual ? service_manual : service_auto) }}</td>
             <td>{{ run.duration is null ? '—' : run.duration ~ ' ' ~ service_ms }}</td>
             <td><span class="badge text-bg-{{ colors[run.state] }}">{{ _context['service_state_' ~ run.state] }}</span> {{ run.error|escape }}</td></tr>
         {% else %}<tr><td colspan="5" class="text-body-secondary">{{ service_empty }}</td></tr>{% endfor %}

@@ -1,0 +1,72 @@
+<section id="ocn-inbox">
+  <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+    <h2 class="h5 mb-0 me-auto">{{ service_center }}</h2>
+    <a class="btn btn-sm btn-outline-primary" href="{{ unread_url }}"><i class="fa-regular fa-envelope me-1"></i>{{ service_unread }} · {{ stats.unread }}</a>
+    {% if updates %}<a class="btn btn-sm btn-outline-secondary" href="{{ updates }}">{{ service_updates }}{% if available %} · {{ available }}{% endif %}</a>{% endif %}
+    <a class="btn btn-sm btn-outline-secondary" href="{{ native }}">{{ service_native }}</a>
+  </div>
+  <form method="get" action="{{ index_url }}" class="row gy-2 gx-2 align-items-end border rounded p-3 bg-body-tertiary mx-0 mb-3">
+    <input type="hidden" name="route" value="{{ route }}"><input type="hidden" name="user_token" value="{{ user_token }}"><input type="hidden" name="tab" value="inbox">
+    <div class="col-md">
+      <label for="inbox-search" class="form-label">{{ service_search_message }}</label>
+      <input type="search" name="q" id="inbox-search" class="form-control" value="{{ filters.q|escape }}" maxlength="100">
+    </div>
+    {% for key, items in {source:['shop','backup','cron','updates'],state:['unread','read']} %}
+      <div class="col-md-3">
+        <label for="inbox-{{ key }}" class="form-label">{{ _context['service_filter_' ~ key] }}</label>
+        <select class="form-select" name="{{ key }}" id="inbox-{{ key }}">
+          <option value="">{{ service_inbox_all }}</option>
+          {% for item in items %}<option value="{{ item }}"{% if filters[key] == item %} selected{% endif %}>{{ _context['service_' ~ item] }}</option>{% endfor %}
+        </select>
+      </div>
+    {% endfor %}
+    <div class="col-md-auto d-flex gap-2">
+      <button class="btn btn-primary">{{ service_apply_filter }}</button><a class="btn btn-outline-secondary" href="{{ tabs.inbox }}">{{ service_reset_filter }}</a>
+    </div>
+  </form>
+  <form method="post" action="{{ action }}" id="ocn-inbox-form">
+    <div class="d-flex align-items-center flex-wrap gap-2 mb-2">
+      {% if can_read and messages %}
+        <label class="me-auto"><input type="checkbox" class="form-check-input me-2" id="inbox-page">{{ service_page_select }}</label>
+        <button type="submit" class="btn btn-outline-primary btn-sm" name="op" value="read" disabled>{{ service_mark_read }}</button>
+        <button type="submit" class="btn btn-outline-secondary btn-sm" name="op" value="unread" disabled>{{ service_mark_unread }}</button>
+      {% endif %}
+    </div>
+    {% for item in messages %}
+      <article class="d-flex border-top gap-3 py-3 align-items-start">
+        {% if can_read %}<input type="checkbox" class="form-check-input flex-shrink-0" name="ids[]" value="{{ item.notification_id }}" aria-label="{{ item.title|escape }}">{% endif %}
+        <div class="flex-grow-1 text-break" style="min-width:0">
+          <div class="d-flex flex-wrap align-items-center gap-2 mb-1">
+            <span class="badge {{ item.status ? 'text-bg-secondary' : 'text-bg-primary' }}">{{ item.status ? service_read : service_unread }}</span>
+            <span class="text-body-secondary">{{ _context['service_' ~ item.source] }}</span>
+            <small class="ms-auto text-body-secondary">{{ item.date }}</small>
+          </div>
+          <strong>{{ item.title|escape }}</strong>
+          <div class="mt-1" style="white-space:pre-line">{{ item.body|escape }}</div>
+        </div>
+      </article>
+    {% else %}
+      <div class="text-center py-5 border rounded text-body-secondary"><i class="fa-regular fa-bell fa-2x mb-3 d-block"></i>{{ service_inbox_empty }}</div>
+    {% endfor %}
+  </form>
+  <div class="d-flex gap-2 mt-3 align-items-center">
+    <span class="text-body-secondary me-auto">{{ service_matches }} {{ matches }} / {{ stats.total }}</span>
+    {% if current > 1 %}<a class="btn btn-sm btn-outline-secondary" href="{{ prev }}">{{ service_prev }}</a>{% endif %}
+    {% if current < pages %}<a class="btn btn-sm btn-outline-secondary" href="{{ next }}">{{ service_next_page }}</a>{% endif %}
+  </div>
+</section>
+<script>
+(() => {
+  const form = document.getElementById('ocn-inbox-form')
+  const page = document.getElementById('inbox-page')
+  if (!page) return
+  const boxes = [...form.querySelectorAll('[name="ids[]"]')]
+  form.addEventListener('change', e => {
+    if (e.target === page) boxes.forEach(box => box.checked = page.checked)
+    const count = boxes.filter(box => box.checked).length
+    page.checked = count === boxes.length
+    page.indeterminate = count > 0 && !page.checked
+    form.querySelectorAll('button').forEach(button => button.disabled = !count)
+  })
+})()
+</script>

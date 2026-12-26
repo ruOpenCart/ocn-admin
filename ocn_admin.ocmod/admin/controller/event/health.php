@@ -45,7 +45,10 @@ class Health extends \Opencart\System\Engine\Controller {
 			$warnings += (int)$warning;
 		};
 
-		$version = defined('OCN_RE_VERSION') ? OCN_RE_VERSION : VERSION;
+		$version = VERSION;
+		if (defined('OCN_RE_VERSION')) {
+			$version .= ' · Russian Edition ' . (str_starts_with(OCN_RE_VERSION, VERSION . '.') ? substr(OCN_RE_VERSION, strlen(VERSION) + 1) : OCN_RE_VERSION);
+		}
 		$database = $this->text('unknown');
 		$cron = $this->text('unknown');
 		$late = true;

@@ -5,7 +5,7 @@ use Opencart\System\Library\ReScheduler;
 
 class Service extends \Opencart\System\Engine\Controller {
 	private const ROUTE = 'extension/ocn_admin/other/admin';
-	private const TABS = ['cache' => 'common/developer', 'cron' => 'marketplace/cron', 'logs' => 'tool/log'];
+	private const TABS = ['cache' => 'common/developer', 'cron' => 'marketplace/cron', 'logs' => 'tool/log', 'inbox' => 'tool/notification'];
 
 	public function index(): void {
 		$token = $this->session->data['user_token'] ?? '';
@@ -30,6 +30,9 @@ class Service extends \Opencart\System\Engine\Controller {
 			$this->load->language('extension/ocn_admin/other/service_performance');
 			$tabs['performance'] = $this->url->link(self::ROUTE . '.service', 'user_token=' . $token . '&tab=performance');
 		}
+		if (defined('OCN_RE_VERSION') && $this->user->hasPermission('access', 'setting/setting')) {
+			$tabs['integrity'] = $this->url->link(self::ROUTE . '.service', 'user_token=' . $token . '&tab=integrity');
+		}
 		$tab = $get['tab'] ?? array_key_first($tabs);
 		if (!$this->user->isLogged() || !$token || $token !== ($get['user_token'] ?? null)
 			|| !$this->user->hasPermission('access', self::ROUTE) || !$this->config->get('other_admin_status')
@@ -41,17 +44,25 @@ class Service extends \Opencart\System\Engine\Controller {
 		$this->load->language('extension/ocn_admin/other/service');
 		$this->load->language('extension/ocn_admin/kit/risk');
 		$action = $tabs[$tab];
+		if ($tab === 'inbox') {
+			$this->load->model('extension/ocn_admin/service_inbox');
+			$inbox = $this->model_extension_ocn_admin_service_inbox;
+			$action = $inbox->url($get);
+		}
 		$data = [
 			'can_performance' => $this->user->hasPermission('modify', self::ROUTE) && $this->user->hasPermission('modify', 'setting/setting'),
 			'can_demo' => $canDemo, 'tabs' => $tabs, 'tab' => $tab, 'action' => $action, 'tab_url' => $action,
 			'route' => self::ROUTE . '.service', 'user_token' => $token, 'index_url' => 'index.php',
+			'can_read' => $this->user->hasPermission('modify', 'tool/notification'),
 			'can_clear' => $this->user->hasPermission('modify', 'common/developer'),
 			'can_manage' => $this->user->hasPermission('modify', 'marketplace/cron'),
 			'can_refresh' => $this->user->hasPermission('access', 'marketplace/modification') && $this->user->hasPermission('modify', 'marketplace/modification'),
+			'retry_supported' => method_exists(ReScheduler::class, 'retry'),
 			'scheduler' => class_exists(ReScheduler::class)
 		];
 		$isPost = ($this->request->server['REQUEST_METHOD'] ?? '') === 'POST';
-		$preview = $isPost && $tab === 'demo' && ($this->request->post['op'] ?? '') === 'demoPreview';
+		$preview = $isPost && (($tab === 'demo' && ($this->request->post['op'] ?? '') === 'demoPreview')
+			|| ($tab === 'integrity' && ($this->request->post['op'] ?? '') === 'scan'));
 		if ($tab === 'demo') {
 			$this->load->model('extension/ocn_admin/service_demo');
 		}
@@ -72,7 +83,22 @@ class Service extends \Opencart\System\Engine\Controller {
 		unset($this->session->data['service_notice']);
 		$this->document->setTitle($this->language->get('service_title'));
 		try {
-			if ($tab === 'performance') {
+			if ($tab === 'inbox') {
+				$data += $inbox->page($get);
+			} elseif ($tab === 'integrity') {
+				$data['report'] = null;
+				$data['directories'] = [];
+				foreach (['cache' => DIR_CACHE, 'logs' => DIR_LOGS, 'image' => DIR_IMAGE, 'download' => DIR_DOWNLOAD] as $label => $path) {
+					$data['directories'][$label] = is_dir($path) && is_writable($path);
+				}
+				$free = @disk_free_space(DIR_STORAGE);
+				$data['disk_free'] = $free === false ? '—' : number_format($free / 1073741824, 2, '.', ' ') . ' GiB';
+				if ($preview) {
+					require_once DIR_EXTENSION . 'ocn_admin/system/library/integrity.php';
+					$installed = $this->db->query("SELECT code, version FROM `" . DB_PREFIX . "extension_install`")->rows;
+					$data['report'] = \OcnAdmin\Integrity::scan(rtrim(DIR_OPENCART, '/'), DIR_APPLICATION, array_column($installed, 'version', 'code'));
+				}
+			} elseif ($tab === 'performance') {
 				$this->load->model('extension/ocn_admin/service_performance');
 				$data['perf_states'] = $this->model_extension_ocn_admin_service_performance->states();
 			} elseif ($tab === 'cache') {
@@ -139,6 +165,10 @@ class Service extends \Opencart\System\Engine\Controller {
 	}
 
 	private function change(array $data, array $post): string {
+		if ($data['tab'] === 'inbox' && $data['can_read']) {
+			$this->model_extension_ocn_admin_service_inbox->mark($post);
+			return $this->language->get('service_marked');
+		}
 		if (($post['ocn_risk_ack'] ?? null) !== '1') {
 			throw new \RuntimeException('permission');
 		}
@@ -162,12 +192,15 @@ class Service extends \Opencart\System\Engine\Controller {
 			return $this->refresh();
 		}
 		if ($data['tab'] !== 'cron' || !$data['can_manage'] || !$data['scheduler']
-			|| !in_array($op, ['run', 'enable', 'disable'], true) || !is_string($post['revision'] ?? null)
+			|| !in_array($op, ['run', 'enable', 'disable', 'retry_on', 'retry_off'], true) || !is_string($post['revision'] ?? null)
 			|| !is_string($post['cron_id'] ?? null) || !ctype_digit($post['cron_id'])) {
 			throw new \RuntimeException('permission');
 		}
 		$id = (int)$post['cron_id'];
-		if ($op === 'run') {
+		if ($op === 'retry_on' || $op === 'retry_off') {
+			if (!method_exists(ReScheduler::class, 'retry')) throw new \RuntimeException('unsupported');
+			(new ReScheduler($this->registry))->retry($id, $post['revision'], $op === 'retry_on');
+		} elseif ($op === 'run') {
 			$this->load->model('setting/store');
 			$store = $this->model_setting_store->createStoreInstance();
 			if (!(new ReScheduler($store))->run($id, $post['revision'])) {

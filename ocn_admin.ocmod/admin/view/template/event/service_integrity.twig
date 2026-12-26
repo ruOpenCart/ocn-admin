@@ -1,0 +1,39 @@
+<section id="ocn-integrity">
+  <div class="d-flex align-items-center flex-wrap gap-3 mb-3">
+    <h2 class="h5 me-auto mb-0">{{ service_tab_integrity }}</h2>
+    <form method="post" action="{{ action }}">
+      <input type="hidden" name="op" value="scan">
+      <button type="submit" class="btn btn-primary"><i class="fa-solid fa-shield-halved me-2"></i>{{ service_scan }}</button>
+    </form>
+  </div>
+  <p class="text-body-secondary">{{ service_scan_help }}</p>
+  <div class="d-flex gap-3 flex-wrap border rounded bg-body-tertiary p-3 mb-3">
+    <span class="me-auto">{{ service_free }} <strong>{{ disk_free }}</strong></span>
+    <span>{{ service_writable }}</span>
+    {% for name, ok in directories %}
+      <span class="{{ ok ? 'text-success' : 'text-danger' }}"><i class="fa-solid fa-{{ ok ? 'check' : 'xmark' }}" aria-label="{{ ok ? service_yes_write : service_no_write }}"></i> {{ name }}</span>
+    {% endfor %}
+  </div>
+  {% if report %}
+    <div role="status" class="alert alert-{{ report.status == 'ok' ? 'success' : 'warning' }}">
+      <strong>{{ _context['service_scan_' ~ report.status] }}</strong>
+      {% if report.version %}<span class="d-block mt-1">{{ report.version|escape }} · {{ service_checked }} {{ report.checked }}</span>{% endif %}
+    </div>
+    {% if report.status != 'unavailable' %}
+      <div class="row g-2 mb-3">
+        {% for state, number in report.counts %}
+          <div class="col-6 col-lg-3"><div class="border rounded p-3 d-flex flex-wrap gap-2 align-items-center">
+            <strong class="fs-4 {{ number ? 'text-warning-emphasis' : '' }}">{{ number }}</strong> {{ _context['service_file_' ~ state] }}
+          </div></div>
+        {% endfor %}
+      </div>
+      {% if report.skipped %}<details class="mb-3"><summary>{{ service_skipped }} ({{ report.skipped|length }})</summary><p class="mt-2 text-break">{{ report.skipped|join(', ')|escape }}</p></details>{% endif %}
+      {% if report.items %}
+        <table class="table align-middle"><thead><tr><th>{{ service_filter_state }}</th><th>{{ service_path }}</th></tr></thead>
+          <tbody>{% for item in report.items %}<tr><td>{{ _context['service_file_' ~ item.state] }}</td><td class="text-break font-monospace">{{ item.path|escape }}</td></tr>{% endfor %}</tbody>
+        </table>
+        {% if report.truncated %}<p>{{ service_truncated }}</p>{% endif %}
+      {% endif %}
+    {% endif %}
+  {% endif %}
+</section>

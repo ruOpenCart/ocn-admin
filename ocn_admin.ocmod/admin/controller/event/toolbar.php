@@ -37,13 +37,22 @@ class Toolbar extends \Opencart\System\Engine\Controller {
 		}
 
 		if ($this->config->get('other_admin_tools')) {
+			if ($this->user->hasPermission('access', 'tool/notification')) {
+				$this->load->language('extension/ocn_admin/other/service');
+				$inbox = $this->url->link(self::ROUTE . '.service', $token . '&tab=inbox');
+				$label = htmlspecialchars($this->language->get('service_tab_inbox'), ENT_QUOTES);
+				$total = (int)($data['notification_total'] ?? 0);
+				$bell = '<li id="nav-notification" class="nav-item"><a class="nav-link" href="' . $inbox . '" title="' . $label . '" aria-label="' . $label . ' (' . $total . ')"><i class="fa-regular fa-bell" aria-hidden="true"></i>'
+					. ($total ? '<span class="badge bg-danger">' . $total . '</span>' : '') . '</a></li>';
+				$output = preg_replace_callback('~<li id="nav-notification"[^>]*>.*?</li>~s', static fn() => $bell, $output, 1) ?? $output;
+			}
 			$controls = ['add' => $actions, 'maintenance' => (bool)$this->config->get('config_maintenance')];
 			foreach (['maintenance' => 'setting/setting', 'cache' => 'common/developer'] as $action => $permission) {
 				if ($this->user->hasPermission('access', $permission) && $this->user->hasPermission('modify', $permission)) {
 					$controls[$action . '_url'] = $this->url->link(self::ROUTE . '.' . $action, $token);
 				}
 			}
-			foreach (['common/developer', 'marketplace/cron', 'tool/log'] as $permission) {
+			foreach (['common/developer', 'marketplace/cron', 'tool/log', 'tool/notification'] as $permission) {
 				if ($this->user->hasPermission('access', $permission)) {
 					$controls['service_url'] = $this->url->link(self::ROUTE . '.service', $token);
 					break;
