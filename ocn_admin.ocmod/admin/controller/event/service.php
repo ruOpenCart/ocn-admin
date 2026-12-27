@@ -71,7 +71,7 @@ class Service extends \Opencart\System\Engine\Controller {
 			try {
 				$this->session->data['service_notice'] = ['success', $this->change($data, $this->request->post)];
 			} catch (\Throwable $e) {
-				$key = in_array($e->getMessage(), ['busy', 'stale', 'perf_stale', 'disabled', 'unsupported', 'permission', 'failed','service_demo_stale','service_demo_conflict','service_demo_empty'], true) ? $e->getMessage() : 'error';
+				$key = in_array($e->getMessage(), ['busy', 'stale', 'perf_stale', 'perf_thumbnail_invalid', 'disabled', 'unsupported', 'permission', 'failed','service_demo_stale','service_demo_conflict','service_demo_empty'], true) ? $e->getMessage() : 'error';
 				if ($key === 'error') {
 					$this->log->write('OCN Admin service ' . $tab . ' ' . get_class($e) . ' ' . basename($e->getFile()) . ' ' . $e->getLine());
 				}
@@ -102,6 +102,7 @@ class Service extends \Opencart\System\Engine\Controller {
 			} elseif ($tab === 'performance') {
 				$this->load->model('extension/ocn_admin/service_performance');
 				$data['perf_states'] = $this->model_extension_ocn_admin_service_performance->states();
+				$data['thumbnail'] = $this->model_extension_ocn_admin_service_performance->thumbnail();
 			} elseif ($tab === 'cache') {
 				$this->load->language('extension/ocn_admin/other/service_cache');
 				$this->load->model('extension/ocn_admin/service_cache');

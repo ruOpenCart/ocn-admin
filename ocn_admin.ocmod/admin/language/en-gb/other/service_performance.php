@@ -1,6 +1,18 @@
 <?php
 $_['service_tab_performance'] = 'Performance';
-$_['perf_intro'] = 'Changes apply to all stores. Use the same button to undo each change.';
+$_['perf_intro'] = 'Changes apply to all stores.';
+$_['perf_thumbnail'] = 'Storefront thumbnails';
+$_['perf_available'] = 'available';
+$_['perf_unavailable'] = 'unavailable';
+$_['perf_thumbnail_requires'] = 'Format selection requires RE3 with modern thumbnail support.';
+$_['perf_thumbnail_disabled'] = 'OCN Admin is disabled. The storefront uses standard thumbnails until you enable the module.';
+$_['perf_thumbnail_help'] = 'Originals are preserved. GIFs, missing codecs and conversions without a size reduction use the standard thumbnail. Select the original format to revert.';
+$_['perf_thumbnail_format'] = 'Format';
+$_['perf_thumbnail_original'] = 'Original format';
+$_['perf_thumbnail_quality'] = 'WebP and AVIF quality (1–100)';
+$_['perf_thumbnail_save'] = 'Save';
+$_['perf_thumbnail_risk'] = 'Generating new thumbnails on the first page load increases server load and disk usage. Check quality and compatibility on a test store first.';
+$_['service_perf_thumbnail_invalid'] = 'Select an available format and enter a whole number from 1 to 100.';
 $_['perf_index'] = 'Category index';
 $_['perf_index_help'] = 'Speeds up product counts in subcategories using category_path(path_id). Only the RE index can be removed.';
 $_['perf_sessions'] = 'Skip empty sessions';

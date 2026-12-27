@@ -20,4 +20,42 @@
     {% endif %}
   </div>
 {% endfor %}
+{% if thumbnail %}
+  <section class="border-top py-3" id="re-perf-thumbnail">
+    <h3 class="h6">{{ perf_thumbnail }}</h3>
+    <div class="d-flex gap-2 flex-wrap align-items-center mb-2">
+      <span>GD</span>
+      {% for code, available in thumbnail.codecs %}
+        <span class="badge text-bg-{{ available ? 'success' : 'secondary' }}">{{ code == 'webp' ? 'WebP' : 'AVIF' }} · {{ available ? perf_available : perf_unavailable }}</span>
+      {% endfor %}
+    </div>
+    <p class="text-body-secondary">{{ perf_thumbnail_help }}</p>
+    {% if not thumbnail.ready %}
+      <div class="alert alert-info mb-0">{{ perf_thumbnail_requires }}</div>
+    {% else %}
+      {% if not thumbnail.enabled %}<p class="text-body-secondary">{{ perf_thumbnail_disabled }}</p>{% endif %}
+      <form method="post" action="{{ action }}" data-risk="{{ perf_thumbnail_risk|escape }}" class="row align-items-end g-2">
+        <input type="hidden" name="op" value="performance"/>
+        <input type="hidden" name="target" value="thumbnail"/>
+        <input type="hidden" name="state" value="{{ thumbnail.format }}:{{ thumbnail.quality }}"/>
+        <div class="col-12 col-md-5">
+          <label class="form-label" for="input-thumbnail-format">{{ perf_thumbnail_format }}</label>
+          <select id="input-thumbnail-format" name="thumbnail_format" class="form-select"{% if not can_performance %} disabled{% endif %}>
+            <option value="original">{{ perf_thumbnail_original }}</option>
+            {% for code, available in thumbnail.codecs %}
+              <option value="{{ code }}"{% if not available %} disabled{% endif %}{% if code == thumbnail.format %} selected{% endif %}>{{ code == 'webp' ? 'WebP' : 'AVIF' }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="col-12 col-md-4">
+          <label class="form-label" for="input-thumbnail-quality">{{ perf_thumbnail_quality }}</label>
+          <input id="input-thumbnail-quality" name="thumbnail_quality" type="number" class="form-control" min="1" max="100" step="1" required value="{{ thumbnail.quality }}"{% if not can_performance %} disabled{% endif %}/>
+        </div>
+        {% if can_performance %}
+          <div class="col-12 col-md-3"><button class="btn btn-primary" type="submit">{{ perf_thumbnail_save }}</button></div>
+        {% endif %}
+      </form>
+    {% endif %}
+  </section>
+{% endif %}
 <div class="alert alert-warning my-3">{{ perf_risk }}</div>

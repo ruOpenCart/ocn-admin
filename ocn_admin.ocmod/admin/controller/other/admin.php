@@ -510,6 +510,8 @@ class Admin extends \Opencart\System\Engine\Controller {
 
 	public function uninstall(): void {
 		if ($this->user->hasPermission('modify', 'extension/other')) {
+			$this->load->model('setting/setting');
+			$this->model_setting_setting->deleteSetting('other_admin_thumbnail');
 			$this->load->model('setting/event');
 			$this->model_setting_event->deleteEventByCode('ocn_admin_counts');
 			$this->model_setting_event->deleteEventByCode('ocn_admin_menu_counts');

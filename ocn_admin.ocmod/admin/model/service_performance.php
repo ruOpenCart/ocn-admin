@@ -5,6 +5,54 @@ use Opencart\System\Library\ReIndex;
 
 class ServicePerformance extends \Opencart\System\Engine\Model {
 	private const FLAGS = ['catalog' => 're_catalog_fast', 'sessions' => 're_skip_empty_sessions'];
+	private const THUMBNAIL = 'other_admin_thumbnail';
+
+	private function quality(mixed $value): bool {
+		return is_string($value) && preg_match('/^(?:[1-9][0-9]?|100)$/D', $value);
+	}
+
+	public function thumbnail(): array {
+		$format = $this->config->get('other_admin_thumbnail_format');
+		$quality = $this->config->get('other_admin_thumbnail_quality');
+		$gd = function_exists('imagetypes') ? imagetypes() : 0;
+		return [
+			'ready' => defined('OCN_RE_VERSION') && is_file(DIR_SYSTEM . 'library/re_thumbnail.php'),
+			'enabled' => (bool)$this->config->get('other_admin_status'),
+			'format' => in_array($format, ['webp', 'avif'], true) ? $format : 'original',
+			'quality' => $this->quality($quality) ? $quality : '80',
+			'codecs' => [
+				'webp' => defined('IMG_WEBP') && ($gd & IMG_WEBP) && function_exists('imagewebp') && function_exists('imagecreatefromwebp'),
+				'avif' => defined('IMG_AVIF') && ($gd & IMG_AVIF) && function_exists('imageavif') && function_exists('imagecreatefromavif')
+			]
+		];
+	}
+
+	private function saveThumbnail(array $post): void {
+		$current = $this->thumbnail();
+		$format = $post['thumbnail_format'] ?? null;
+		$quality = $post['thumbnail_quality'] ?? null;
+		if (!$current['ready'] || !is_string($format) || ($format !== 'original' && empty($current['codecs'][$format]))
+				|| !$this->quality($quality)) {
+			throw new \RuntimeException('perf_thumbnail_invalid');
+		}
+
+		// The general Admin form and settings history must not override this separate permission scope.
+		$this->load->model('setting/setting');
+		$this->db->query('START TRANSACTION');
+		try {
+			$rows = $this->db->query("SELECT `key`, value FROM `" . DB_PREFIX . "setting` WHERE store_id=0 AND code='other_admin_thumbnail' FOR UPDATE")->rows;
+			$actual = array_column($rows, 'value', 'key');
+			$state = ($actual['other_admin_thumbnail_format'] ?? 'original') . ':' . ($actual['other_admin_thumbnail_quality'] ?? '80');
+			if (($post['state'] ?? null) !== $state) throw new \RuntimeException('perf_stale');
+			$this->model_setting_setting->editSetting(self::THUMBNAIL, [
+				'other_admin_thumbnail_format' => $format, 'other_admin_thumbnail_quality' => $quality
+			], 0);
+			$this->db->query('COMMIT');
+		} catch (\Throwable $e) {
+			$this->db->query('ROLLBACK');
+			throw $e;
+		}
+	}
 
 	private function flag(string $key, bool $lock = false): string {
 		$sql = "SELECT store_id, code, value, serialized FROM " . DB_PREFIX . "setting WHERE `key`='$key'";
@@ -23,6 +71,10 @@ class ServicePerformance extends \Opencart\System\Engine\Model {
 
 	public function change(array $post): void {
 		$id = $post['target'] ?? null;
+		if ($id === 'thumbnail') {
+			$this->saveThumbnail($post);
+			return;
+		}
 		$from = $post['state'] ?? null;
 		if ($id === 'index' && in_array($from, ['managed', 'missing'], true)) {
 			$index = new ReIndex($this->db, DB_PREFIX);
