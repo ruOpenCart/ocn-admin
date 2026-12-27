@@ -35,8 +35,41 @@ class Orders extends \Opencart\System\Engine\Model {
 		return (int)$this->db->query($sql)->row['total'];
 	}
 
+	private function quickOrdersAvailable(): bool {
+		$table = $this->db->escape(DB_PREFIX . 'ocn_quick_order');
+		$sql = "SELECT COUNT(*) AS found FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE()
+			AND TABLE_NAME = '$table' AND COLUMN_NAME IN ('store_id', 'order_id')";
+		return (int)$this->db->query($sql)->row['found'] === 2;
+	}
+
 	private function where(array $data): string {
 		$where = [];
+		$source = $data['filter_source'] ?? '';
+		if ($source === 'quick' || $source === 'regular') {
+			// Follow Quick Order's badge. Never infer a source from comments or a missing payment.
+			if ($this->quickOrdersAvailable()) {
+				$table = DB_PREFIX . 'ocn_quick_order';
+				$where[] = ($source === 'regular' ? 'NOT ' : '')
+					. "EXISTS (SELECT 1 FROM `$table` q WHERE q.order_id = o.order_id AND q.store_id = o.store_id)";
+			} elseif ($source === 'quick') {
+				$where[] = '1 = 0';
+			}
+		}
+		$today = new \DateTimeImmutable('today');
+		$period = $data['filter_period'] ?? '';
+		$start = match ($period) {
+			'today' => $today,
+			'yesterday' => $today->modify('-1 day'),
+			'7d' => $today->modify('-6 days'),
+			'30d' => $today->modify('-29 days'),
+			'month' => $today->modify('first day of this month'),
+			default => null
+		};
+		if ($start) {
+			$from = $start->format('Y-m-d');
+			$until = ($period === 'yesterday' ? $today : $today->modify('+1 day'))->format('Y-m-d');
+			$where[] = "o.date_added >= '$from' AND o.date_added < '$until'";
+		}
 		$statuses = array_filter(explode(',', (string)($data['filter_order_status'] ?? '')));
 		if ($statuses) {
 			$where[] = 'o.order_status_id IN (' . implode(',', array_map('intval', $statuses)) . ')';

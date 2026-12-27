@@ -65,6 +65,21 @@
         refresh(url);
     }
 
+    form.addEventListener('change', event => {
+        const field = event.target;
+        if (field.name === 'filter_date_from' || field.name === 'filter_date_to') {
+            form.elements.filter_period.value = '';
+        }
+        if (field.name === 'filter_period' && field.value) {
+            form.elements.filter_date_from.value = '';
+            form.elements.filter_date_to.value = '';
+        }
+        if (field.name === 'filter_source' || field.name === 'filter_period' ||
+            (field.list && [...field.list.options].some(option => option.value === field.value))) {
+            filter();
+        }
+    });
+
     form.addEventListener('click', event => {
         if (!event.target.closest('#button-filter')) return;
         event.preventDefault();

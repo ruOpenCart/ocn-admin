@@ -62,6 +62,10 @@ $r->db = new class {
 	}
 	public function query(string $sql): object {
 		$this->sql = $sql;
+		if (str_contains($sql, 'information_schema.COLUMNS')) {
+			check(str_contains($sql, "TABLE_NAME = 'test_ocn_quick_order'"), 'Only inspect Quick Order metadata');
+			$sql = "SELECT COUNT(*) AS found FROM pragma_table_info('test_ocn_quick_order') WHERE name IN ('store_id', 'order_id')";
+		}
 		$rows = $this->pdo->query($sql)->fetchAll(PDO::FETCH_ASSOC);
 		return (object)['rows' => $rows, 'row' => $rows[0] ?? []];
 	}
@@ -120,17 +124,49 @@ foreach (['other_admin_status', 'other_admin_lists'] as $switch) {
 	check($order->getTotalOrders($data) === 3, 'Disabled switch');
 	$r->config->set($switch, 1);
 }
-$r->request->get = ['route'=>'sale/order','filter_email'=>'a+b@example.invalid','filter_payment_method'=>'&quot;&gt;&lt;abc','filter_date_modified_from'=>'2025-01-01'];
+$r->request->get = ['route'=>'sale/order.list', 'filter_source'=>'quick'];
+check(!$order->getOrders($data) && !$order->getTotalOrders($data), 'Quick Order not installed');
+$r->request->get['filter_source'] = 'regular';
+check($order->getTotalOrders($data) === 3, 'All orders regular without Quick Order');
+$db->exec("CREATE TABLE test_ocn_quick_order(store_id INT, order_id INT);
+	INSERT INTO test_ocn_quick_order VALUES (0,11),(0,11),(0,12),(0,13)");
+check($order->getTotalOrders($data) === 2 && $order->getOrders(['start'=>1]+$data)[0]['order_id'] === 12, 'Order ID from a different store');
+$r->request->get['filter_source'] = 'quick';
+check($order->getTotalOrders($data) === 1 && $order->getOrders($data)[0]['order_id'] === 11, 'Source does not multiply orders');
+check($order->getTotalOrders(['filter_store_id'=>'0']+$data) === 1 && !$order->getTotalOrders(['filter_store_id'=>1]+$data), 'Store zero and second store');
+check($order->getTotalOrders(['filter_order_status_id'=>0]+$data) === 1, 'Quick Order missing status');
+$today = new DateTimeImmutable('today');
+$set = $db->prepare("UPDATE test_order SET date_added = ? WHERE order_id = ?");
+foreach (['today'=>0,'yesterday'=>-1,'7d'=>-6,'30d'=>-29,'month'=>1-(int)$today->format('j')] as $period => $days) {
+	$r->request->get = ['route'=>'sale/order.list','filter_period'=>$period];
+	$set->execute([$today->modify("$days days")->format('Y-m-d 00:00:00'),11]);
+	$set->execute([$today->modify("$days days")->modify('-1 second')->format('Y-m-d H:i:s'),12]);
+	$end = $period === 'yesterday' ? $today : $today->modify('+1 day');
+	$set->execute([$end->format('Y-m-d 00:00:00'),14]);
+	check($order->getTotalOrders($data) === 1 && $order->getOrders($data)[0]['order_id'] === 11, "Half-open range $period");
+	$set->execute([$end->modify('-1 second')->format('Y-m-d H:i:s'),14]);
+	check($order->getTotalOrders($data) === 2, "Last second $period");
+	$r->request->get += ['filter_source'=>'quick','filter_shipping_method'=>'flat','filter_payment_method'=>'card'];
+	check($order->getTotalOrders($data) === 1, "Combined $period");
+}
+$r->request->get = ['route'=>'sale/order','ocn_view'=>'17','filter_source'=>'quick','filter_period'=>'7d','filter_email'=>'a+b@example.invalid','filter_payment_method'=>'&quot;&gt;&lt;abc','filter_date_modified_from'=>'2025-01-01'];
 $base = HTTP_SERVER . 'index.php?route=';
 $route = 'sale/order_list';
 $view = ['pagination'=>'<ul class="pagination"><li><a href="' . $base . 'sale/order.list&amp;page=2">2</a></li></ul>', 'results'=>'1–20'];
+$view['orders'] = [
+	['payment_method'=>['name'=>'Card'], 'shipping_method'=>'"><Express>'],
+	['payment_method'=>['name'=>'Card'], 'shipping_method'=>'']
+];
 $html = '<form id="form-order" data-oc-load="' . $base . 'sale/order.list"><div class="table-responsive"><a href="' . $base . 'sale/order.info&amp;order_id=11">Order</a></div>' . $view['pagination'] . '</form>';
 $r->event->trigger("view/$route/after", [&$route,&$view,&$html]);
 check(substr_count($html, 'class="pagination"') === 2 && substr_count($html, 'filter_email=a%2Bb%40example.invalid') === 4, 'Pagination and links');
+check(substr_count($html, 'ocn_view=17') === 4 && substr_count($html, 'filter_source=quick') === 4 && substr_count($html, 'filter_period=7d') === 4, 'Pagination retains quick filters and view ID');
+check(substr_count($html, 'value="Card"') === 1 && str_contains($html, '&quot;&gt;&lt;Express&gt;'), 'Escape and deduplicate method suggestions');
 check(str_contains($html, 'order_id=11') && str_contains($html,'page=2'), 'Native URL parameters');
 $route = 'sale/order_info';
 $view = ['back'=>$base . 'sale/order&amp;page=2','breadcrumbs'=>[['href'=>$base . 'common/dashboard'],['href'=>$base . 'sale/order']]];
 $r->event->trigger("view/$route/before", [&$route,&$view]);
+check(str_contains($view['back'], 'ocn_view=17') && str_contains($view['back'], 'filter_source=quick') && str_contains($view['back'], 'filter_period=7d'), 'Return retains quick filters and view ID');
 check(str_contains($view['back'], 'filter_date_modified_from=2025-01-01') && str_contains($view['breadcrumbs'][1]['href'], 'filter_email=') && !str_contains($view['breadcrumbs'][0]['href'], 'filter_email='), 'Return links');
 $route = 'sale/order';
 $view = ['add'=>$base . 'sale/order.info'];
@@ -139,4 +175,15 @@ $r->event->trigger("view/$route/after", [&$route,&$view,&$html]);
 check(str_contains($html, 'class="ocn-orders-grid"') && str_contains($html, 'Телефон') && str_contains($html,'value="&quot;&gt;&lt;abc"'), 'Fields, translation and escaping');
 check(str_contains($html,'col-12 d-none d-lg-block') && !str_contains($html,'col-lg-9 col-md-12'), 'Full-width list and native mobile toggle');
 check(str_contains($html,'id="button-invoice"') && str_contains($html,'id="button-shipping"') && str_contains($html,'formaction="{{ delete }}"'), 'Stock controls');
+check(str_contains($html, 'value="quick" selected') && str_contains($html, 'value="7d" selected') && str_contains($html, 'list="ocn-payment_method"'), 'Selected filters');
+$r->request->get = ['route'=>'sale/order','ocn_view'=>'2'];
+$route = 'sale/order_list';
+$html = '<form id="form-order" data-oc-load="' . $base . 'sale/order.list"><a href="' . $base . 'sale/order.info&amp;order_id=7"></a></form>';
+$r->event->trigger("view/$route/after", [&$route,&$view,&$html]);
+check(substr_count($html, 'ocn_view=2') === 2, 'Column-only view ID without filters');
+$r->request->get = ['route'=>'sale/order','ocn_view'=>'1&bad','filter_source'=>'1','filter_period'=>['today']];
+$view = ['back'=>$base . 'sale/order'];
+$route = 'sale/order_info';
+$r->event->trigger("view/$route/before", [&$route,&$view]);
+check($view['back'] === $base . 'sale/order', 'Ignore invalid view, source and period');
 echo "OK: order filters, paired totals, permissions scope, return links and pagination\n";
