@@ -8,6 +8,11 @@ class Health extends \Opencart\System\Engine\Controller {
 		if (!empty($data['text_version']) && $this->config->get('other_admin_status') && $this->config->get('other_admin_health')
 			&& $this->user->hasPermission('access', 'setting/setting') && $this->user->hasPermission('modify', 'setting/setting')) {
 			$data['text_version'] .= ' · PHP ' . PHP_VERSION;
+
+			if (($this->request->get['route'] ?? '') === 'catalog/information.form' && $this->user->hasPermission('access', 'catalog/information')) {
+				$version = filemtime(dirname(__DIR__, 2) . '/view/javascript/health.js');
+				$data['text_version'] .= '<script defer src="../extension/ocn_admin/admin/view/javascript/health.js?v=' . $version . '"></script>';
+			}
 		}
 	}
 
@@ -35,6 +40,135 @@ class Health extends \Opencart\System\Engine\Controller {
 
 	private function text(string $key): string {
 		return $this->language->get('ocn_health_' . $key);
+	}
+
+	// CKEditor may leave empty paragraphs, non-breaking spaces and invisible formatting marks.
+	private function visible(string $html): string {
+		$html = html_entity_decode($html, ENT_QUOTES | ENT_HTML5, 'UTF-8');
+		$html = preg_replace('~<(script|style|template)\b[^>]*>.*?</\1\s*>~is', '', $html);
+		$text = html_entity_decode(strip_tags((string)$html), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+
+		return trim((string)preg_replace('/[\s\p{Z}\p{Cf}]+/u', ' ', $text));
+	}
+
+	private function consents(): array {
+		$types = ['account', 'checkout', 'cookie'];
+		$defaults = ['config_language_catalog' => $this->config->get('config_language_catalog')];
+
+		foreach ($types as $type) {
+			$key = 'config_' . $type . '_id';
+			$defaults[$key] = $this->config->get($key);
+		}
+
+		// The storefront inherits store 0 settings unless a store explicitly overrides them, including with zero.
+		$stores = [0 => ['name' => $this->config->get('config_name')] + $defaults];
+		$rows = $this->db->query("SELECT s.store_id, s.name, c.`key`, c.value FROM `" . DB_PREFIX . "store` s
+			LEFT JOIN `" . DB_PREFIX . "setting` c ON c.store_id = s.store_id
+			AND c.`key` IN ('config_account_id','config_checkout_id','config_cookie_id','config_language_catalog')
+			ORDER BY s.store_id")->rows;
+		foreach ($rows as $row) {
+			$store = (int)$row['store_id'];
+			$stores[$store] ??= ['name' => $row['name']] + $defaults;
+			if ($row['key'] !== null) {
+				$stores[$store][$row['key']] = $row['value'];
+			}
+		}
+
+		$ids = [];
+		foreach ($stores as $settings) {
+			foreach ($types as $type) {
+				$value = $settings['config_' . $type . '_id'];
+				// The checkout controller tests the raw value before casting to an article ID.
+				if ($value) {
+					$ids[(int)$value] = (int)$value;
+				}
+			}
+		}
+		$rows = [];
+		$checked = 0;
+		$blocked = 0;
+		if (!$ids) {
+			return compact('rows', 'checked', 'blocked');
+		}
+
+		$list = implode(',', $ids);
+		$assigned = [];
+		foreach ($this->db->query("SELECT information_id, store_id FROM `" . DB_PREFIX . "information_to_store` WHERE information_id IN ($list)")->rows as $row) {
+			$assigned[$row['information_id']][$row['store_id']] = true;
+		}
+
+		// Query only the selected documents. Keep disabled source translations for comparison.
+		$articles = [];
+		$languages = [];
+		$translations = $this->db->query("SELECT l.language_id, l.code, l.status AS active, i.information_id, i.status, d.title, d.description
+			FROM `" . DB_PREFIX . "language` l
+			LEFT JOIN `" . DB_PREFIX . "information` i ON i.information_id IN ($list)
+			LEFT JOIN `" . DB_PREFIX . "information_description` d ON d.information_id = i.information_id AND d.language_id = l.language_id
+			ORDER BY l.sort_order, l.language_id")->rows;
+		foreach ($translations as $row) {
+			$code = $row['code'];
+			if ($row['active']) {
+				$languages[$code] = (int)$row['language_id'];
+			}
+			if ($row['information_id'] !== null) {
+				$id = (int)$row['information_id'];
+				$articles[$id]['enabled'] = (bool)$row['status'];
+				if ($row['title'] !== null) {
+					$articles[$id]['texts'][$code] = [$this->visible($row['title']), $this->visible($row['description'])];
+				}
+			}
+		}
+
+		if (!$languages) {
+			throw new \RuntimeException('No active storefront language');
+		}
+
+		foreach ($stores as $store => $settings) {
+			$source = $settings['config_language_catalog'];
+			foreach ($types as $type) {
+				$value = $settings['config_' . $type . '_id'];
+				if (!$value) {
+					continue;
+				}
+				$id = (int)$value;
+				$article = $articles[$id] ?? null;
+				foreach ($languages as $language => $language_id) {
+					$checked++;
+					$text = $article['texts'][$language] ?? null;
+					$issue = match (true) {
+						!$article => 'missing',
+						!$article['enabled'] => 'disabled',
+						!isset($assigned[$id][$store]) => 'unassigned',
+						!$text => 'translation',
+						$text[0] === '' => 'title',
+						$text[1] === '' => 'body',
+						$language !== $source && $text[1] === ($article['texts'][$source][1] ?? null) => 'copy',
+						default => ''
+					};
+					if (!$issue) {
+						continue;
+					}
+
+					// OpenCart checks config_checkout_id even when the payment form cannot show the checkbox.
+					$stops = $type === 'checkout' && in_array($issue, ['missing', 'disabled', 'unassigned', 'translation'], true);
+					$blocked += (int)$stops;
+					$args = ['user_token' => $this->session->data['user_token']];
+					$url = '';
+					if ($article) {
+						$url = $this->url->link('catalog/information.form', $args + ['information_id' => $id], true) . '#language-' . $language_id;
+					} elseif (!$store || $this->user->hasPermission('access', 'setting/store')) {
+						$url = $store ? $this->url->link('setting/store.form', $args + ['store_id' => $store], true) : $this->url->link('setting/setting', $args, true);
+					}
+					$rows[] = compact('type', 'store', 'language', 'issue', 'url', 'stops') + [
+						'name' => html_entity_decode((string)$settings['name'], ENT_QUOTES | ENT_HTML5, 'UTF-8'),
+						'label' => $this->text('consent_' . $type) . ' #' . $id,
+						'reason' => $this->text('consent_' . $issue),
+						'action' => $this->text($article ? 'consent_open' : 'settings')
+					];
+				}
+			}
+		}
+		return compact('rows', 'checked', 'blocked');
 	}
 
 	private function report(): array {
@@ -123,6 +257,20 @@ class Health extends \Opencart\System\Engine\Controller {
 		$missing = array_diff($modules, get_loaded_extensions());
 		$add('server', $this->text('modules'), $missing ? $this->text('missing') . ' ' . implode(', ', $missing) : implode(', ', $modules), (bool)$missing);
 
+		$consents = [];
+		if ($this->user->hasPermission('access', 'catalog/information')) {
+			try {
+				$consents = $this->consents();
+				$warnings += count($consents['rows']);
+				$consents['summary'] = $consents['checked'] ? sprintf($this->text('consent_checked'), $consents['checked'], count($consents['rows'])) : $this->text('consent_none');
+			} catch (\Throwable $e) {
+				$warnings++;
+				$consents = ['rows' => [], 'blocked' => 0, 'summary' => $this->text('consent_failed')];
+			}
+			$consents['title'] = $this->text('consents');
+			$consents['alert'] = $this->text('consent_alert');
+		}
+
 		$links = [];
 		foreach (['settings' => 'setting/setting', 'tasks' => 'marketplace/cron', 'logs' => 'tool/log'] as $key => $target) {
 			if ($this->user->hasPermission('access', $target)) {
@@ -137,6 +285,7 @@ class Health extends \Opencart\System\Engine\Controller {
 			'php' => PHP_VERSION,
 			'database' => $database,
 			'groups' => $groups,
+			'consents' => $consents,
 			'links' => $links,
 			'note' => $this->text('note')
 		];

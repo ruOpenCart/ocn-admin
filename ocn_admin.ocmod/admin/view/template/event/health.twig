@@ -3,10 +3,25 @@
     <span class="ocn-health-title"><i class="fa-solid fa-heart-pulse" aria-hidden="true"></i> {{ title|escape }}</span>
     <span class="ocn-health-versions">OpenCart {{ version|escape }} · PHP {{ php|escape }} · {{ database|escape }}</span>
     <span class="ocn-health-count{% if warnings %} ocn-health-warning{% endif %}">
+      {% if consents and consents.blocked %}<span class="ocn-health-blocked">{{ consents.alert|escape }} · {{ consents.blocked }}</span>{% endif %}
       <i class="fa-solid {{ warnings ? 'fa-triangle-exclamation' : 'fa-circle-check' }}" aria-hidden="true"></i> {{ summary|escape }}
     </span>
     <i class="fa-solid fa-chevron-down" aria-hidden="true"></i>
   </summary>
+  {% if consents %}
+    <section id="ocn-health-consents">
+      <h2>{{ consents.title|escape }}</h2>
+      <span>{{ consents.summary|escape }}</span>
+      {% for row in consents.rows %}
+        <div data-ocn-consent="{{ row.type|escape }}" data-store="{{ row.store }}" data-language="{{ row.language|escape }}" data-issue="{{ row.issue|escape }}">
+          <span>{{ row.name|escape }} (#{{ row.store }}) · {{ row.language|escape }}</span>
+          <strong>{{ row.label|escape }}</strong>
+          <span class="ocn-health-warning">{{ row.reason|escape }}{% if row.stops %} · {{ consents.alert|escape }}{% endif %}</span>
+          {% if row.url %}<a href="{{ row.url|escape }}">{{ row.action|escape }}</a>{% endif %}
+        </div>
+      {% endfor %}
+    </section>
+  {% endif %}
   <div class="ocn-health-groups">
     {% for name, rows in groups %}
       <section>

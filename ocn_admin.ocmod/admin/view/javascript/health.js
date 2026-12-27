@@ -1,4 +1,8 @@
 (() => {
+  if (/^#language-[0-9]+$/.test(location.hash)) {
+    const tab = document.querySelector('#form-information a[data-bs-toggle="tab"][href="' + location.hash + '"]')
+    if (tab) window.bootstrap?.Tab?.getOrCreateInstance(tab).show()
+  }
   const panel = document.getElementById('ocn-health')
   if (!panel) return
   // Only the display preference is local. Refresh all checks on every dashboard visit.
