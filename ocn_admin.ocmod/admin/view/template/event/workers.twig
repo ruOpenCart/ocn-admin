@@ -1,0 +1,21 @@
+{% if worker_rows %}
+  <section id="ocn-workers" class="mt-4 mb-3" aria-labelledby="ocn-workers-title">
+    <h2 id="ocn-workers-title" class="h5">{{ worker_title }}</h2>
+    <p class="text-body-secondary">{{ worker_help }}</p>
+    <div class="row g-3">
+      {% for key, row in worker_rows %}
+        <div class="col-12 col-xl-6" data-worker="{{ key }}">
+          <div class="h-100 border rounded p-3">
+            <div class="d-flex gap-2 align-items-center flex-wrap mb-2">
+              <h3 class="h6 mb-0">{{ attribute(_context, 'worker_name_' ~ key) }}</h3>
+              <span class="badge text-bg-{{ row.warning ? 'warning' : 'secondary' }}">{{ row.state }}</span>
+            </div>
+            {% if row.time %}<p class="mb-2">{{ attribute(_context, 'worker_time_' ~ key) }} · {{ row.time|escape }}</p>{% endif %}
+            <p class="text-body-secondary mb-2">{{ attribute(_context, 'worker_help_' ~ key) }}</p>
+            <code class="d-block bg-body-tertiary rounded text-break p-2">* * * * * cd /srv/shop &amp;&amp; php {{ row.command|escape }}</code>
+          </div>
+        </div>
+      {% endfor %}
+    </div>
+  </section>
+{% endif %}

@@ -1,0 +1,26 @@
+<?php
+$_['worker_title'] = 'Server workers';
+$_['worker_help'] = 'System cron examples. Replace /srv/shop with your store root and specify PHP CLI. Keep credentials in a protected environment. Each command runs once a minute.';
+$_['worker_name_backup'] = 'OCN Backup · schedule';
+$_['worker_name_cloud'] = 'OCN Backup · cloud';
+$_['worker_name_point'] = 'OCN Backup · Update Center';
+$_['worker_name_exchange'] = 'OCN Exchange · price lists';
+$_['worker_help_backup'] = 'For scheduled backups, use this command instead of cron.php. It runs all OpenCart jobs. Never schedule both commands together.';
+$_['worker_help_cloud'] = 'Only required for the cloud queue. Shows the oldest heartbeat across connected storage providers.';
+$_['worker_help_point'] = 'For recovery points, set up private storage, the write guard and CLI environment as described in the Backup guide. Idle worker runs leave no timestamp.';
+$_['worker_help_exchange'] = 'Requires 64-bit PHP CLI. Includes manual checks of your enabled tasks. Runs without a price list check leave no timestamp. Apply prices manually.';
+$_['worker_time_backup'] = 'Last schedule check';
+$_['worker_time_cloud'] = 'Worker heartbeat';
+$_['worker_time_point'] = 'Last request';
+$_['worker_time_exchange'] = 'Last price list check';
+$_['worker_off'] = 'Inactive';
+$_['worker_active'] = 'Running';
+$_['worker_late'] = 'Delayed';
+$_['worker_waiting'] = 'No data yet';
+$_['worker_empty'] = 'No active jobs';
+$_['worker_unknown'] = 'Data unavailable';
+$_['worker_rights'] = 'No schedule permission';
+$_['worker_failed'] = 'Error';
+$_['worker_pending'] = 'Queued';
+$_['worker_done'] = 'Completed';
+$_['worker_age'] = '%d min ago';
