@@ -65,6 +65,14 @@ foreach (['ru-ru' => 'Оформление заказа заблокирован
 	check(str_contains($output, 'Shop &lt;name&gt;') && str_contains($output, 'data-issue="title"') && str_contains($output, 'data-issue="body"'), 'Store escaping or empty text');
 	check(!str_contains($output, 'Условия регистрации') && !str_contains($output, 'Registration terms'), 'Article text exposed');
 }
+$r->config->set('module_quick_order_status', 1);
+$r->config->set('other_privacy_status', 1);
+$r->config->set('other_privacy_consent_status', 1);
+$r->config->set('other_privacy_consent_information_id', 61);
+check(str_contains($render('ru-ru'), 'data-ocn-consent="quick"'), 'Missing Privacy fallback');
+$r->config->set('module_quick_order_information_id', 333);
+check(str_contains($render('en-gb'), 'Quick Order #333'), 'Quick Order override');
+$r->config->set('module_quick_order_status', 0);
 $db->exec(<<<'SQL'
 INSERT INTO test_information_description VALUES (61,7,'Checkout','&lt;p&gt;Согласие&lt;/p&gt;');
 INSERT INTO test_store VALUES (2,'Other shop'),(5,'Inherited');

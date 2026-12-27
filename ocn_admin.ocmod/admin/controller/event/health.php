@@ -60,11 +60,19 @@ class Health extends \Opencart\System\Engine\Controller {
 			$defaults[$key] = $this->config->get($key);
 		}
 
+		foreach (['other_privacy_status', 'other_privacy_consent_status', 'other_privacy_consent_information_id'] as $key) {
+			$defaults[$key] = $this->config->get($key);
+		}
+
 		// The storefront inherits store 0 settings unless a store explicitly overrides them, including with zero.
 		$stores = [0 => ['name' => $this->config->get('config_name')] + $defaults];
+		$stores[0]['module_quick_order_information_id'] = $this->config->get('module_quick_order_information_id');
+		$stores[0]['module_quick_order_status'] = $this->config->get('module_quick_order_status');
 		$rows = $this->db->query("SELECT s.store_id, s.name, c.`key`, c.value FROM `" . DB_PREFIX . "store` s
 			LEFT JOIN `" . DB_PREFIX . "setting` c ON c.store_id = s.store_id
-			AND c.`key` IN ('config_account_id','config_checkout_id','config_cookie_id','config_language_catalog')
+			AND c.`key` IN ('config_account_id','config_checkout_id','config_cookie_id','config_language_catalog',
+				'other_privacy_status','other_privacy_consent_status','other_privacy_consent_information_id',
+				'module_quick_order_status','module_quick_order_information_id')
 			ORDER BY s.store_id")->rows;
 		foreach ($rows as $row) {
 			$store = (int)$row['store_id'];
@@ -72,6 +80,15 @@ class Health extends \Opencart\System\Engine\Controller {
 			if ($row['key'] !== null) {
 				$stores[$store][$row['key']] = $row['value'];
 			}
+		}
+
+		// Quick Order reads store-specific settings, falling back to the active Privacy policy.
+		$types[] = 'quick';
+		foreach ($stores as $store => $settings) {
+			$policy = $settings['other_privacy_status'] && $settings['other_privacy_consent_status']
+				? (int)$settings['other_privacy_consent_information_id'] : 0;
+			$stores[$store]['config_quick_id'] = !empty($settings['module_quick_order_status'])
+				? ((int)($settings['module_quick_order_information_id'] ?? 0) ?: $policy) : 0;
 		}
 
 		$ids = [];

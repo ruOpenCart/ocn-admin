@@ -48,3 +48,4 @@ $_['consent_title'] = 'Empty title';
 $_['consent_body'] = 'Empty page content';
 $_['consent_copy'] = 'Text matches the source. Review the translation.';
 $_['consent_open'] = 'Open page';
+$_['consent_quick'] = 'Quick Order';
