@@ -1,0 +1,32 @@
+<div id="ocn-bulk" class="mb-3" data-url="{{ bulk_url }}" data-text="{{ texts|json_encode|escape }}">
+  <details class="card">
+    <summary class="card-header">{{ texts.title }}</summary>
+    <div class="card-body">
+      <div class="d-flex flex-wrap gap-2 align-items-end">
+        <label>{{ texts.scope }}
+          <select class="form-select" name="scope">
+            <option value="selected">{{ texts.selected }}</option>
+            <option value="filtered">{{ texts.filtered }}</option>
+          </select>
+        </label>
+        <label>{{ texts.status }}
+          <select class="form-select" name="status">
+            <option value="1">{{ texts.enable }}</option>
+            <option value="0">{{ texts.disable }}</option>
+          </select>
+        </label>
+        <button type="button" class="btn btn-outline-primary" data-bulk="preview">{{ texts.preview }}</button>
+        <button type="button" class="btn btn-outline-secondary" data-bulk="history">{{ texts.history }}</button>
+      </div>
+      <div class="form-text">{{ texts.note }}</div>
+      <div data-bulk="result" role="status" class="mt-2 text-break"></div>
+      <div data-bulk="batch" hidden>
+        <select class="form-select mb-2" aria-label="{{ texts.history }}" name="batch"></select>
+        <div class="overflow-auto mb-2" style="max-height:16rem" data-bulk="items"></div>
+      </div>
+      <button type="button" class="btn btn-warning mt-2" data-bulk="apply" hidden>{{ texts.apply }}</button>
+      <button type="button" class="btn btn-warning mt-2" data-bulk="undo" hidden>{{ texts.undo }}</button>
+    </div>
+  </details>
+</div>
+<script src="../extension/ocn_admin/admin/view/javascript/bulk.js?v={{ mtime }}" defer></script>

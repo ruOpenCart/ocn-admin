@@ -1,0 +1,27 @@
+services:
+  db:
+    image: mariadb:11.4
+    environment:
+      MYSQL_DATABASE: fixture
+      MYSQL_USER: fixture
+      MYSQL_PASSWORD: $BULK_DB_PASS
+      MYSQL_ROOT_PASSWORD: $BULK_ROOT_PASS
+    tmpfs:
+      - /var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 2s
+      retries: 30
+  test:
+    image: ocn-php:8.1.34
+    environment:
+      BULK_DB_PASS: $BULK_DB_PASS
+    volumes:
+      - ./bulk.php:/test.php:ro
+      - ../ocn_admin.ocmod/admin:/module:ro
+      - ../../../upload/system:/system:ro
+      - ../../../upload/admin/model/catalog/product.php:/product.php:ro
+    command: ["php","/test.php"]
+networks:
+  default:
+    internal: true
