@@ -24,7 +24,12 @@ final class Workers extends \Opencart\System\Engine\Controller {
 			}
 			if ($module === 'backup') {
 				$rows += $this->backup();
-			} elseif (is_file(DIR_EXTENSION . 'ocn_exchange/system/schedule.php')) {
+			} else {
+				$installed = $this->db->query("SELECT version FROM " . DB_PREFIX . "extension_install
+					WHERE code='ocn_exchange' AND status=1 LIMIT 1")->row;
+				if (version_compare($installed['version'] ?? '0', '1.4.0', '<')) {
+					continue;
+				}
 				$rows['exchange'] = $this->exchange();
 			}
 		}

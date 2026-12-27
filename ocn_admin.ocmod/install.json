@@ -2,8 +2,8 @@
   "name": "OCN: Admin",
   "description": "Поиск и быстрые действия в админке OpenCart 4.1, фильтры товаров и заказов, менеджер изображений с WebP, сводка состояния системы и редактор OCMOD.",
   "code": "ocn_admin",
-  "version": "1.1.0",
-  "ocn_schema": {"format": 1, "from": ["1.0.0", "1.1.0-beta.1", "1.1.0-beta.2", "1.1.0-beta.3", "1.1.0-beta.4", "1.1.0-beta.5", "1.1.0-beta.6", "1.1.0-beta.7", "1.1.0-beta.8", "1.1.0-beta.9"], "tables": []},
+  "version": "1.2.0-beta.1",
+  "ocn_schema": {"format": 1, "from": ["1.1.0", "1.0.0", "1.1.0-beta.1", "1.1.0-beta.2", "1.1.0-beta.3", "1.1.0-beta.4", "1.1.0-beta.5", "1.1.0-beta.6", "1.1.0-beta.7", "1.1.0-beta.8", "1.1.0-beta.9"], "tables": []},
   "author": "OCN",
   "link": "https://github.com/ruOpenCart/ocn-admin",
   "compatibility": {

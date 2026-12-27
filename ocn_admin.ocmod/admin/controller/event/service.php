@@ -57,6 +57,7 @@ class Service extends \Opencart\System\Engine\Controller {
 			'can_clear' => $this->user->hasPermission('modify', 'common/developer'),
 			'can_manage' => $this->user->hasPermission('modify', 'marketplace/cron'),
 			'can_refresh' => $this->user->hasPermission('access', 'marketplace/modification') && $this->user->hasPermission('modify', 'marketplace/modification'),
+			'can_interval' => $this->user->hasPermission('modify', self::ROUTE) && method_exists(ReScheduler::class, 'interval'),
 			'retry_supported' => method_exists(ReScheduler::class, 'retry'),
 			'scheduler' => class_exists(ReScheduler::class)
 		];
@@ -130,15 +131,23 @@ class Service extends \Opencart\System\Engine\Controller {
 				if ($data['scheduler']) {
 					$data += (new ReScheduler($this->registry))->overview();
 					$data['colors'] = ['idle' => 'secondary', 'success' => 'success', 'running' => 'primary', 'error' => 'danger', 'stuck' => 'warning'];
-					foreach ($data['runs'] as &$run) {
-						$run['error'] = match ($run['error'] ?? '') {
+					$data['workers'] = $this->load->controller('extension/ocn_admin/event/workers');
+					$errorLabel = function(array $run): string {
+						return match ($run['error'] ?? '') {
 							'' => '',
 							'Unsupported cron action' => $this->language->get('service_err_route'),
+							'PHP error' => $this->language->get('service_err_php'),
+							'Controller exception' => $this->language->get('service_err_exception'),
 							'Interrupted' => $this->language->get('service_err_interrupted'),
 							default => $this->language->get('service_err_handler')
 						};
+					};
+					foreach (['runs', 'jobs'] as $list) {
+						foreach ($data[$list] as &$run) {
+							$run['error'] = $errorLabel($run);
+						}
+						unset($run);
 					}
-					unset($run);
 					$data['clock'] = time();
 					$data['zone'] = date_default_timezone_get();
 					$data['command'] = "* * * * * php " . escapeshellarg(DIR_OPENCART . 'cron.php');
@@ -192,15 +201,23 @@ class Service extends \Opencart\System\Engine\Controller {
 			return $this->refresh();
 		}
 		if ($data['tab'] !== 'cron' || !$data['can_manage'] || !$data['scheduler']
-			|| !in_array($op, ['run', 'enable', 'disable', 'retry_on', 'retry_off'], true) || !is_string($post['revision'] ?? null)
+			|| !in_array($op, ['run', 'enable', 'disable', 'retry_on', 'retry_off', 'interval', 'undo_interval'], true) || !is_string($post['revision'] ?? null)
 			|| !is_string($post['cron_id'] ?? null) || !ctype_digit($post['cron_id'])) {
 			throw new \RuntimeException('permission');
 		}
 		$id = (int)$post['cron_id'];
-		if ($op === 'retry_on' || $op === 'retry_off') {
+		if (isset($post['action']) || isset($post['route'])) throw new \RuntimeException('permission');
+		if ($op === 'interval' || $op === 'undo_interval') {
+			if (!$data['can_interval'] || ($op === 'interval' && !is_string($post['cycle'] ?? null))) {
+				throw new \RuntimeException('permission');
+			}
+			(new ReScheduler($this->registry))->interval($id, $post['revision'], $op === 'interval' ? $post['cycle'] : null);
+		} elseif ($op === 'retry_on' || $op === 'retry_off') {
 			if (!method_exists(ReScheduler::class, 'retry')) throw new \RuntimeException('unsupported');
 			(new ReScheduler($this->registry))->retry($id, $post['revision'], $op === 'retry_on');
 		} elseif ($op === 'run') {
+			$job = $this->db->query("SELECT action FROM `" . DB_PREFIX . "cron` WHERE cron_id=$id")->row;
+			if (($job['action'] ?? '') === 'extension/ocn_backup/cron/backup') throw new \RuntimeException('unsupported');
 			$this->load->model('setting/store');
 			$store = $this->model_setting_store->createStoreInstance();
 			if (!(new ReScheduler($store))->run($id, $post['revision'])) {

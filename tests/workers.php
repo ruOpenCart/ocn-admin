@@ -51,6 +51,9 @@ try {
 	$r->db = new class {
 		public bool $installed = true;
 		public function query(string $sql): object {
+			if (str_starts_with($sql, 'SELECT version FROM unit_extension_install')) {
+				return (object)['row'=>['version'=>'1.5.0']];
+			}
 			check(str_starts_with($sql, 'SELECT 1 FROM unit_extension WHERE '), 'unexpected access');
 			return (object)['num_rows'=>(int)$this->installed];
 		}
