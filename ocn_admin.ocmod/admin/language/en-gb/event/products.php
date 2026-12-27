@@ -6,3 +6,5 @@ $_['help']        = 'Description and SEO URL use the admin language. The SEO URL
 $_['choose']      = 'Select a suggestion or clear this field.';
 $_['error']       = 'Could not refresh the list. Please try again.';
 $_['range']       = 'Check the range limits.';
+$_['store'] = 'Store';
+$_['all_stores'] = 'All stores';

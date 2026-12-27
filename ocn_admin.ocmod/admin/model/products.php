@@ -2,7 +2,7 @@
 namespace Opencart\Admin\Model\Extension\OcnAdmin;
 
 /**
- * Only the product list with missing-data filters uses this query. Apply all
+ * The store and missing-data filters share this product list query. Apply all
  * predicates before LIMIT and share the same WHERE clause with the pager.
  */
 class Products extends \Opencart\System\Engine\Model {
@@ -31,6 +31,11 @@ class Products extends \Opencart\System\Engine\Model {
 		$p = DB_PREFIX;
 		$language = (int)$this->config->get('config_language_id');
 		$sql = " FROM `{$p}product` p JOIN `{$p}product_description` pd ON pd.product_id = p.product_id WHERE pd.language_id = $language";
+
+		if (isset($data['filter_store_id']) && $data['filter_store_id'] !== '') {
+			$store = (int)$data['filter_store_id'];
+			$sql .= " AND EXISTS (SELECT 1 FROM `{$p}product_to_store` ps WHERE ps.product_id=p.product_id AND ps.store_id=$store)";
+		}
 
 		if (!empty($data['filter_master_id'])) {
 			$sql .= " AND p.master_id = " . (int)$data['filter_master_id'];

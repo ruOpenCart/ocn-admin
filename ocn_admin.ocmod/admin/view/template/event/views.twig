@@ -9,8 +9,8 @@
       </select>
       <button type="button" class="btn btn-outline-primary" data-view-op="apply" disabled>{{ view_apply }}</button>
       <button type="button" class="btn btn-outline-danger" data-view-op="delete" title="{{ view_delete }}" aria-label="{{ view_delete }}" disabled><i class="fa-solid fa-trash"></i></button>
-      <button type="button" class="btn btn-outline-secondary" data-view-op="columns" data-bs-toggle="collapse" data-bs-target="#ocn-view-columns" aria-expanded="false" aria-controls="ocn-view-columns"><i class="fa-solid fa-table-columns"></i> {{ view_columns }}</button>
-      <button type="button" class="btn btn-outline-secondary" data-view-op="reset">{{ view_reset }}</button>
+      <button type="button" class="btn btn-outline-secondary text-body-emphasis" data-view-op="columns" data-bs-toggle="collapse" data-bs-target="#ocn-view-columns" aria-expanded="false" aria-controls="ocn-view-columns"><i class="fa-solid fa-table-columns"></i> {{ view_columns }}</button>
+      <button type="button" class="btn btn-outline-secondary text-body-emphasis" data-view-op="reset">{{ view_reset }}</button>
       <input class="form-control w-auto flex-grow-1" style="min-width:0" type="text" id="ocn-view-name" maxlength="60" autocomplete="off" placeholder="{{ view_name }}" aria-label="{{ view_name }}"/>
       <button type="button" class="btn btn-primary" data-view-op="save">{{ view_save }}</button>
     </div>
@@ -20,8 +20,8 @@
         {% for key, enabled in columns %}
           <div class="list-group-item d-flex align-items-center gap-2 py-1" data-column-key="{{ key }}">
             <label class="flex-grow-1 text-break"><input class="form-check-input me-1" type="checkbox"{% if enabled %} checked{% endif %}{% if key == required %} disabled{% endif %}/> {{ labels[key] }}</label>
-            <button class="btn btn-sm btn-outline-secondary" type="button" data-move="up" aria-label="{{ view_up }} · {{ labels[key] }}"><i class="fa-solid fa-arrow-up"></i></button>
-            <button class="btn btn-sm btn-outline-secondary" type="button" data-move="down" aria-label="{{ view_down }} · {{ labels[key] }}"><i class="fa-solid fa-arrow-down"></i></button>
+            <button class="btn btn-sm btn-outline-secondary text-body-emphasis" type="button" data-move="up" aria-label="{{ view_up }} · {{ labels[key] }}"><i class="fa-solid fa-arrow-up"></i></button>
+            <button class="btn btn-sm btn-outline-secondary text-body-emphasis" type="button" data-move="down" aria-label="{{ view_down }} · {{ labels[key] }}"><i class="fa-solid fa-arrow-down"></i></button>
           </div>
         {% endfor %}
       </div>

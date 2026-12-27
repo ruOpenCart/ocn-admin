@@ -1,0 +1,16 @@
+<details id="ocn-order-batch" class="card p-2 mb-2" data-url="{{ endpoint }}" data-error="{{ batch_error|escape }}">
+  <summary class="fw-semibold">{{ batch_title }}</summary>
+  <p class="my-2">{{ batch_hint }}</p>
+  <button type="button" class="btn btn-outline-primary" data-register="preview"><i class="fa-solid fa-list"></i> {{ batch_preview }}</button>
+  <span role="status"></span>
+  <div hidden>
+    <div class="table-responsive">
+      <table class="table table-striped"><thead><tr>
+        <th>{{ batch_id }}</th><th>{{ batch_store }}</th><th>{{ batch_date }}</th><th>{{ batch_status }}</th><th>{{ batch_total }}</th><th>{{ batch_currency }}</th>
+      </tr></thead><tbody></tbody></table>
+    </div>
+    <button type="button" class="btn btn-primary" data-register="print">{{ batch_print }}</button>
+    <button type="button" class="btn btn-outline-primary" data-register="csv">{{ batch_csv }}</button>
+  </div>
+</details>
+<script src="../extension/ocn_admin/admin/view/javascript/order_batch.js?v={{ revision }}" defer></script>

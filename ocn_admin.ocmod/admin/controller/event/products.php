@@ -19,6 +19,10 @@ class Products extends \Opencart\System\Engine\Controller {
 			}
 		}
 
+		$store = $this->request->get['filter_store_id'] ?? '';
+		if (is_string($store) && $store !== '') {
+			$filters['filter_store_id'] = preg_match('/^(?:0|[1-9][0-9]{0,8})$/D', $store) ? $store : '-1';
+		}
 		return $filters;
 	}
 
@@ -40,6 +44,10 @@ class Products extends \Opencart\System\Engine\Controller {
 
 	private function preserve(string $url): string {
 		$params = $this->missing();
+		$view = $this->request->get['ocn_view'] ?? '';
+		if (is_string($view) && ctype_digit($view)) {
+			$params['ocn_view'] = $view;
+		}
 		foreach (['sort' => ['pd.name', 'p.model', 'p.price', 'p.quantity', 'p.status', 'p.sort_order'], 'order' => ['ASC', 'DESC']] as $key => $allowed) {
 			$value = $this->request->get[$key] ?? '';
 			if (in_array($value, $allowed, true)) {
@@ -96,6 +104,16 @@ class Products extends \Opencart\System\Engine\Controller {
 		$this->load->language('extension/ocn_admin/event/products', 'ocn_products');
 		$text = fn(string $key): string => htmlspecialchars($this->language->get('ocn_products_' . $key), ENT_QUOTES, 'UTF-8');
 		$missing = $this->missing();
+		$stores = [0 => $this->config->get('config_name')] + array_column(
+			$this->db->query("SELECT store_id, name FROM `" . DB_PREFIX . "store` ORDER BY name, store_id")->rows, 'name', 'store_id'
+		);
+		$storeField = '<div class="mb-3"><label for="ocn-product-store" class="form-label">' . $text('store') .
+			'</label><select class="form-select" id="ocn-product-store" name="filter_store_id"><option value="">' . $text('all_stores') . '</option>';
+		foreach ($stores as $id => $name) {
+			$storeField .= '<option value="' . (int)$id . '"' . (($missing['filter_store_id'] ?? '') === (string)$id ? ' selected' : '') . '>'
+				. htmlspecialchars((string)$name, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8', false) . '</option>';
+		}
+		$storeField .= '</select></div>';
 		$checks = '<div class="ocn-products-missing">';
 
 		foreach (self::MISSING as $key) {
@@ -127,8 +145,13 @@ class Products extends \Opencart\System\Engine\Controller {
 		// In some Russian language packs text_to is translated for an email recipient.
 		$form = str_replace('placeholder="Кому"', 'placeholder="До"', $form);
 		$form = str_replace('<form id="form-filter">', '<form id="form-filter" data-ocn-products data-error="' . $text('error') . '" data-choose="' . $text('choose') . '" data-range="' . $text('range') . '">', $form);
-		$form = str_replace('<div class="text-end">', $checks . '<div class="text-end">', $form);
+		$form = str_replace('<div class="text-end">', $storeField . $checks . '<div class="text-end">', $form);
 		$after = str_replace('class="col col-lg-9 col-md-12"', 'class="col-12 ocn-products-list"', substr($output, $end));
+		if ($this->user->hasPermission('access', 'extension/ocn_admin/other/admin')) {
+			$panels = $this->load->controller('extension/ocn_admin/event/views', 'product')
+				. $this->load->controller('extension/ocn_admin/event/bulk');
+			$after = str_replace('<div id="product" class="card-body">', $panels . '<div id="product" class="card-body">', $after);
+		}
 		$output = $before . $form . $after;
 	}
 }

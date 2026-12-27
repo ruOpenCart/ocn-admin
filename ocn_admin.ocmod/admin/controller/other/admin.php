@@ -233,6 +233,18 @@ class Admin extends \Opencart\System\Engine\Controller {
 		$this->response->setOutput(json_encode($result, JSON_INVALID_UTF8_SUBSTITUTE));
 	}
 
+	public function views(): void {
+		$this->load->controller('extension/ocn_admin/event/views.action');
+	}
+
+	public function bulk(): void {
+		$this->load->controller('extension/ocn_admin/event/bulk.action');
+	}
+
+	public function registerOrders(): void {
+		$this->load->controller('extension/ocn_admin/event/order_batch.preview');
+	}
+
 	public function service(): void {
 		$this->load->controller('extension/ocn_admin/event/service');
 	}
