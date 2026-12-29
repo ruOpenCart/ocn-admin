@@ -15,6 +15,7 @@ class Filemanager extends \Opencart\System\Engine\Controller {
 		}
 
 		$data['user_id'] = $this->user->getId();
+		$data['upload_issued'] = time();
 		$data['can_modify'] = $this->user->hasPermission('modify', 'common/filemanager');
 		$data['can_manage'] = $data['can_modify'] && $this->user->getGroupId() === 1 && $this->user->hasPermission('modify', 'extension/ocn_admin/other/admin');
 		$data['translit'] = (bool)$this->config->get('other_admin_translit');

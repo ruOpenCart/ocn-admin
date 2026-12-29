@@ -213,17 +213,36 @@ class Admin extends \Opencart\System\Engine\Controller {
 				$result = $this->model_extension_ocn_admin_other_organizer->process(
 					$action, $read('mode'), $read('path'), $read('destination'), $read('name'), $translit, $separator, $read('ticket')
 				);
-			} else {
-				$dir = $files->directory($directory);
+			} elseif (in_array($action, ['upload', 'upload_tracked'], true)) {
 				$this->load->model('extension/ocn_admin/other/media');
 				$media = $this->model_extension_ocn_admin_other_media;
 				$file = $this->request->files['file'] ?? [];
-				$name = match ($read('action')) {
-					'folder' => $media->folder($dir, $read('folder'), $translit, $separator),
-					'upload' => $media->upload($dir, $file, $translit, $read('webp') === '1', $separator),
-					default => throw new \RuntimeException('error_upload')
+				$webp = $read('webp') === '1';
+				$upload = static function () use ($files, $media, $directory, $file, $translit, $webp, $separator): string {
+					$name = $media->upload($files->directory($directory), $file, $translit, $webp, $separator);
+					return ($directory !== '' ? $directory . '/' : '') . $name;
 				};
-				$result = ['success' => $this->language->get('fm_success'), 'path' => ($directory !== '' ? $directory . '/' : '') . $name];
+				if ($action === 'upload_tracked') {
+					$this->load->model('extension/ocn_admin/other/upload_attempt');
+					$context = [$this->user->getId(), $this->session->getId(), $directory, $file['name'] ?? '', $translit, $webp, $separator];
+					$result = $this->model_extension_ocn_admin_other_upload_attempt->run($read('upload_attempt'), $context, $upload);
+					$result['tracked'] = true;
+					if (isset($result['error'])) {
+						$result['error'] = $this->language->get('fm_' . $result['error']);
+					}
+				} else {
+					$result = ['path' => $upload()];
+				}
+				if (isset($result['path'])) {
+					$result['success'] = $this->language->get('fm_success');
+				}
+			} elseif ($action === 'folder') {
+				$this->load->model('extension/ocn_admin/other/media');
+				$dir = $files->directory($directory);
+				$name = $this->model_extension_ocn_admin_other_media->folder($dir, $read('folder'), $translit, $separator);
+				$result = ['path' => ($directory !== '' ? $directory . '/' : '') . $name, 'success' => $this->language->get('fm_success')];
+			} else {
+				throw new \RuntimeException('error_upload');
 			}
 		} catch (\RuntimeException $e) {
 			$key = preg_match('/^error_[a-z_]+$/D', $e->getMessage()) ? $e->getMessage() : 'error_write';

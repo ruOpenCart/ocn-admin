@@ -159,6 +159,7 @@ foreach (array_merge([
 	'admin/language/ru-ru/event/products.php',
 	'admin/controller/event/filemanager.php',
 	'admin/model/other/media.php',
+	'admin/model/other/upload_attempt.php',
 	'admin/model/other/files.php',
 	'admin/model/other/organizer.php',
 	'admin/model/other/trash.php',

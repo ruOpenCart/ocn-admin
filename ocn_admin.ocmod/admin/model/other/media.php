@@ -29,6 +29,9 @@ class Media extends \Opencart\System\Engine\Model {
 		if (in_array($error, [UPLOAD_ERR_INI_SIZE, UPLOAD_ERR_FORM_SIZE, '1', '2'], true)) {
 			throw new RuntimeException('error_upload_size');
 		}
+		if (in_array($error, [UPLOAD_ERR_PARTIAL, '3'], true)) {
+			throw new RuntimeException('error_upload_partial');
+		}
 
 		$source = $file['tmp_name'] ?? null;
 		if (!in_array($error, [UPLOAD_ERR_OK, '0'], true) || !is_string($source) || !is_uploaded_file($source) || !is_string($file['name'] ?? null)) {

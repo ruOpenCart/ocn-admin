@@ -41,6 +41,8 @@ $registry->config->set('config_file_max_size', '1');
 $media = new Media($registry);
 $base = sys_get_temp_dir() . '/ocn-media-' . bin2hex(random_bytes(8)) . '/';
 check(mkdir($base, 0700), 'Temporary directory');
+define('DIR_STORAGE', $base);
+require __DIR__ . '/../ocn_admin.ocmod/admin/model/other/upload_attempt.php';
 $source = $base . 'fixture.tmp';
 $upload = function(string $name, bool $translit = false, bool $webp = false) use ($media, $base, $source): string {
 	clearstatcache(true, $source);
@@ -59,7 +61,7 @@ try {
 
 	rejects(fn() => $media->upload($base, ['tmp_name' => __FILE__, 'error' => 0, 'name' => 'fake.gif'], false, false), 'error_upload');
 	rejects(fn() => $media->upload($base, ['error' => '1'], false, false), 'error_upload_size');
-	rejects(fn() => $media->upload($base, ['error' => '3'], false, false), 'error_upload');
+	rejects(fn() => $media->upload($base, ['error' => '3'], false, false), 'error_upload_partial');
 	file_put_contents($source, 'not an image');
 	rejects(fn() => $upload('fake.png'), 'error_file_type');
 	file_put_contents($source, str_repeat('x', 1048577));
@@ -82,6 +84,50 @@ try {
 	rejects(fn() => $media->renamed('one.png', 'png', true, '/'), 'error_filename');
 	check($upload('Деталь.2026.png', true) === 'detal-2026.png', 'Russian transliteration');
 	check($upload('test.php.png') === 'test-php.png', 'Multiple extensions');
+
+	$attempts = new UploadAttempt($registry);
+	$newId = static fn(int $age = 0): string => (time() - $age) . '-' . bin2hex(random_bytes(16));
+	$id = $newId();
+	$scope = [7, 'test-session', '', 'replay.png', false, false, '-'];
+	$unexpected = static fn() => throw new \LogicException('Upload ran again');
+	$initial = $attempts->run($id, $scope, fn() => $upload('replay.png'));
+	check($initial === ['path' => 'replay.png'], 'Initial receipt');
+	check(copy($base . 'replay.png', $base . 'moved.png') && unlink($base . 'replay.png'), 'Simulate move after lost response');
+	check($attempts->run($id, $scope, $unexpected) === $initial, 'Lost response must replay the receipt');
+	check(!file_exists($base . 'replay.png'), 'A retry recreated the moved file');
+	$otherScope = $scope;
+	$otherScope[0] = 8;
+	check($attempts->run($id, $otherScope, $unexpected)['unconfirmed'] === true, 'Receipt crossed administrator scopes');
+	$otherScope = $scope;
+	$otherScope[2] = 'other-folder';
+	check($attempts->run($id, $otherScope, $unexpected)['unconfirmed'] === true, 'Receipt crossed folders');
+	check($attempts->run($newId(86401), $scope, $unexpected)['error'] === 'error_upload_expired', 'Expired retry was accepted');
+
+	$id = $newId();
+	$partial = fn() => $media->upload($base, ['error' => '3'], false, false);
+	check($attempts->run($id, $scope, $partial)['retryable'] === true, 'Partial transfer should allow retry');
+	check($attempts->run($id, $scope, fn() => $upload('replay.png')) === $initial, 'Retry should save a missing file');
+	check($attempts->run($id, $scope, $unexpected) === $initial, 'Successful retry should be idempotent');
+	$conflict = $attempts->run($newId(), $scope, fn() => $upload('replay.png'));
+	check($conflict['error'] === 'error_exists' && !$conflict['retryable'], 'A name conflict must not be retryable');
+	check(file_get_contents($base . 'replay.png') === file_get_contents($source), 'A conflict changed the saved file');
+
+	$id = $newId();
+	try {
+		$attempts->run($id, $scope, function () use ($attempts, $id, $scope, $unexpected, $upload): string {
+			$parallel = $attempts->run($id, $scope, $unexpected);
+			check($parallel['error'] === 'error_busy' && $parallel['retryable'], 'Parallel request should wait for the first');
+			$upload('interrupted.png');
+			throw new \LogicException('Simulated interruption after writing');
+		});
+		throw new \UnexpectedValueException('Interrupt fixture did not run');
+	} catch (\LogicException $e) {
+		check($e->getMessage() === 'Simulated interruption after writing', $e->getMessage());
+	}
+	$interrupted = $attempts->run($id, $scope, $unexpected);
+	check($interrupted['unconfirmed'] && empty($interrupted['retryable']), 'An interrupted filesystem write must not be replayed');
+	check(is_file($base . 'interrupted.png'), 'Retry changed the interrupted write');
+
 	$png = file_get_contents($source);
 	check(file_get_contents($base . 'Мой-файл.png') === $png, 'Unmodified PNG');
 	$ico = pack('vvvCCCCvvVV', 0, 1, 1, 12, 10, 0, 0, 1, 32, strlen($png), 22) . $png;
@@ -135,10 +181,15 @@ try {
 		rejects(fn() => $upload('photo.jpg', false, true), 'error_webp');
 		check(!file_exists($base . 'photo.webp'), 'Partial output');
 	}
-	echo "OK: media validation, filenames, folders, sizes, format preservation, WebP and collisions\n";
+	echo "OK: media validation, WebP, collisions, retry receipts, parallel and interrupted writes\n";
 } finally {
 	foreach (new \FilesystemIterator($base) as $entry) {
 		if ($entry->isDir()) {
+			if ($entry->getFilename() === 'ocn_image_uploads') {
+				foreach (new \FilesystemIterator($entry->getPathname()) as $receipt) {
+					unlink($receipt->getPathname());
+				}
+			}
 			if (is_file($entry->getPathname() . '/index.html')) {
 				unlink($entry->getPathname() . '/index.html');
 			}

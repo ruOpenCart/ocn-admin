@@ -36,6 +36,7 @@
     let closed = false
     let timer
     let uploadRequest
+    let uploadBatch
     let review = null
     let committing = false
     let mode = ''
@@ -261,6 +262,7 @@
       reading = null
       ui.items.removeAttribute('aria-busy')
       ui.create.disabled = ui.upload.disabled = !canModify || !!mode
+      updateUploadRetry()
     }
 
     async function load(path = directory, number = 1, preferred = '') {
@@ -277,6 +279,7 @@
       clearBatch()
       const controller = new AbortController()
       reading = controller
+      updateUploadRetry()
       const search = ui.search.value.trim()
       const link = url()
       if (mode) link.searchParams.set('mode', mode)
@@ -317,6 +320,7 @@
           reading = null
           ui.items.removeAttribute('aria-busy')
           ui.create.disabled = ui.upload.disabled = !canModify || !!mode
+          updateUploadRetry()
         }
       }
     }
@@ -331,6 +335,7 @@
       ui.unused.disabled = !canManage || !!mode || value
       ui.create.disabled = ui.upload.disabled = !canModify || !!mode || value
       ui.webp.disabled = value || data.canWebp !== '1'
+      updateUploadRetry()
       ui.drop.classList.toggle('is-busy', value)
       if (keepSelection) {
         buttons()
@@ -765,10 +770,12 @@
       })
     }
 
-    function upload(file, index) {
-      const body = form('upload')
-      body.set('file', file)
-      body.set('webp', data.canWebp === '1' && ui.webp.checked ? '1' : '0')
+    function upload(entry, options, index) {
+      const body = new FormData()
+      for (const [key, value] of Object.entries(options)) body.set(key, value)
+      body.set('action', 'upload_tracked')
+      body.set('file', entry.file)
+      body.set('upload_attempt', entry.id)
       return new Promise(resolve => {
         const xhr = new XMLHttpRequest()
         uploadRequest = xhr
@@ -780,58 +787,87 @@
         }
         xhr.onload = () => {
           const result = xhr.status >= 200 && xhr.status < 300 ? xhr.response : null
-          if (result?.success) resolve({status: 'uploaded', path: result.path})
-          else if (result?.error) resolve({status: 'failed', reason: result.error})
-          else resolve({status: 'unconfirmed'})
+          if (result?.tracked && result.success) {
+            resolve({status: 'uploaded', path: result.path})
+          } else if (result?.error) {
+            const unconfirmed = result.unconfirmed || (!result.tracked && entry.result?.status === 'unconfirmed')
+            resolve({status: unconfirmed ? 'unconfirmed' : 'failed', reason: result.error, retryable: result.retryable === true})
+          } else {
+            resolve({status: 'unconfirmed', retryable: true})
+          }
         }
-        xhr.onerror = xhr.onabort = xhr.ontimeout = () => resolve({status: 'unconfirmed'})
+        xhr.onerror = xhr.onabort = xhr.ontimeout = () => resolve({status: 'unconfirmed', retryable: true})
         xhr.send(body)
       })
     }
 
-    function showUploadResults(results) {
+    function updateUploadRetry() {
+      const button = ui['upload-retry']
+      button.hidden = !uploadBatch?.entries.some(entry => entry.result?.retryable)
+      button.disabled = button.hidden || closed || writing || !!reading || !!mode
+    }
+
+    function showUploadResults(batch) {
       const counts = {uploaded: 0, failed: 0, unconfirmed: 0}
-      const rows = results.map(({name, status, reason}) => {
+      const rows = batch.entries.map(({name, result: {status, reason}}) => {
         counts[status]++
         const row = document.createElement('li')
         row.textContent = name + ' · ' + data[status] + (reason ? ' · ' + reason : '')
         return row
       })
-      const hasIssues = counts.uploaded !== results.length
+      const hasIssues = counts.uploaded !== rows.length
       const report = ui['upload-report']
       report.classList.toggle('alert-warning', hasIssues)
       report.classList.toggle('alert-success', !hasIssues)
       ui['upload-counts'].textContent = [
-        data.uploaded + ' ' + counts.uploaded + ' / ' + results.length,
+        data.uploaded + ' ' + counts.uploaded + ' / ' + rows.length,
         data.failed + ' ' + counts.failed,
         data.unconfirmed + ' ' + counts.unconfirmed
       ].join(' · ')
+      ui['upload-directory'].textContent = batch.options.directory || data.root
       ui['upload-results'].replaceChildren(...rows)
       ui['upload-details'].open = hasIssues
       report.hidden = false
+      updateUploadRetry()
     }
 
-    async function enqueue(files) {
+    function enqueue(files) {
       if (closed || !canModify || mode || writing || reading || !files.length) return
+      uploadBatch = {
+        options: {
+          directory,
+          translit: ui.translit.checked ? '1' : '0',
+          separator: ui.separator.value === '_' ? '_' : '-',
+          webp: data.canWebp === '1' && ui.webp.checked ? '1' : '0'
+        },
+        entries: files.map(file => {
+          const bytes = crypto.getRandomValues(new Uint8Array(16))
+          const id = data.uploadIssued + '-' + Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('')
+          return {file, name: file.name, id}
+        })
+      }
+      ui['upload-report'].hidden = true
+      return sendUploads(uploadBatch, uploadBatch.entries)
+    }
+
+    async function sendUploads(batch, entries) {
       stopRead()
       busy(true)
-      ui.progress.max = files.length
+      ui.progress.max = entries.length
       ui.progress.value = 0
       ui.progress.hidden = false
-      ui['upload-report'].hidden = true
       let path = ''
-      const results = []
       try {
-        for (const [index, file] of files.entries()) {
+        for (const [index, entry] of entries.entries()) {
           if (closed || !modal.isConnected) return
-          message(data.uploading + ' ' + (index + 1) + ' / ' + files.length + ' · ' + file.name)
+          message(data.uploading + ' ' + (index + 1) + ' / ' + entries.length + ' · ' + entry.name)
           try {
-            const result = await upload(file, index)
-            results.push({name: file.name, ...result})
-            if (result.path) path = result.path
+            entry.result = await upload(entry, batch.options, index)
           } catch {
-            results.push({name: file.name, status: 'unconfirmed'})
+            entry.result = {status: 'unconfirmed', retryable: true}
           }
+          if (entry.result.path) path = entry.result.path
+          if (!entry.result.retryable) entry.file = null
           ui.progress.value = index + 1
         }
       } finally {
@@ -842,13 +878,23 @@
 
       if (closed) return
       message()
-      showUploadResults(results)
-      if (path) {
+      showUploadResults(batch)
+      if (path && directory === batch.options.directory) {
         ui.search.value = ''
         ui.unused.checked = false
         await load(directory, 1, path)
       }
     }
+
+    ui['upload-retry'].addEventListener('click', () => {
+      if (closed || !canModify || mode || writing || reading || !uploadBatch) return
+      const entries = uploadBatch.entries.filter(entry => entry.result?.retryable)
+      if (!entries.length) return
+      if (document.activeElement === ui['upload-retry']) {
+        ui['upload-details'].querySelector('summary')?.focus({preventScroll: true})
+      }
+      return sendUploads(uploadBatch, entries)
+    })
 
     ui.up.addEventListener('click', () => navigate(parent(directory)))
     ui.refresh.addEventListener('click', () => load(directory, page))
@@ -911,7 +957,5 @@
     ui.limit.value = String(limit)
     load(directory, 1, current)
   }
-  window.ocnFilemanager.hasReview = true
-  window.ocnFilemanager.hasBatch = true
-  window.ocnFilemanager.hasUploadReport = true
+  window.ocnFilemanager.hasUploadRetry = true
 })()
