@@ -66,7 +66,7 @@ global.XMLHttpRequest = class {
   }
 }
 require(resolve(view, 'javascript/filemanager.js'))
-assert.ok(window.ocnFilemanager.hasUploadRetry)
+assert.ok(window.ocnFilemanager.hasDeferredThumbnails)
 const tick = () => new Promise(done => setImmediate(done))
 async function drop(canModify, locale, failRefresh = false) {
   const modal = element()

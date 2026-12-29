@@ -4,6 +4,11 @@ namespace Opencart\Admin\Model\Extension\OcnAdmin\Other;
 class Files extends \Opencart\System\Engine\Model {
 	private const ROOT = DIR_IMAGE . 'catalog/';
 	private const SEARCH_LIMIT = 15000;
+	private const THUMB_SIZE = 120;
+	private const THUMB_TYPES = [
+		'jpg' => IMAGETYPE_JPEG, 'jpeg' => IMAGETYPE_JPEG, 'png' => IMAGETYPE_PNG,
+		'gif' => IMAGETYPE_GIF, 'webp' => IMAGETYPE_WEBP
+	];
 
 	public function directory(string $path): string {
 		$dir = self::ROOT;
@@ -37,6 +42,69 @@ class Files extends \Opencart\System\Engine\Model {
 		} finally {
 			closedir($handle);
 		}
+	}
+
+	private function imageUrl(string $path): string {
+		return HTTP_CATALOG . 'image/' . implode('/', array_map('rawurlencode', explode('/', $path)));
+	}
+
+	private function cachePath(string $path, string $extension): string {
+		$size = self::THUMB_SIZE;
+		return 'cache/catalog/' . substr($path, 0, -strlen($extension) - 1) . "-{$size}x{$size}." . $extension;
+	}
+
+	private function freshThumbnail(string $cache, int $modified): bool {
+		$file = DIR_IMAGE . $cache;
+		return is_file($file) && filesize($file) > 0 && filemtime($file) >= $modified;
+	}
+
+	/** Resolve a thumbnail only when requested by the image element. */
+	public function thumbnail(string $path): string {
+		$segments = explode('/', $path);
+		$name = array_pop($segments);
+		$extension = pathinfo($name, PATHINFO_EXTENSION);
+		$type = self::THUMB_TYPES[strtolower($extension)] ?? null;
+		if (!$type || $name[0] === '.' || str_starts_with($path, '/') || preg_match('/[\\\\:\x00-\x1f]|[. ]$/', $name)) {
+			throw new \RuntimeException('error_file_type');
+		}
+		$source = $this->directory(implode('/', $segments)) . $name;
+		if (is_link($source) || !is_file($source) || ($modified = @filemtime($source)) === false) {
+			throw new \RuntimeException('error_file_type');
+		}
+		$original = $this->imageUrl('catalog/' . $path);
+		$cache = $this->cachePath($path, $extension);
+		if ($this->freshThumbnail($cache, $modified)) {
+			return $this->imageUrl($cache);
+		}
+		$info = @getimagesize($source);
+		if (!$info || $info[2] !== $type || $info[0] * $info[1] > 12000000 || !extension_loaded('gd')) {
+			return $original;
+		}
+
+		$target = DIR_IMAGE . $cache;
+		$directory = dirname($target);
+		if (!is_dir($directory) && !@mkdir($directory, 0755, true) && !is_dir($directory)) {
+			return $original;
+		}
+		$temporary = $directory . '/.ocn-thumb-' . bin2hex(random_bytes(12)) . '.' . $extension;
+		try {
+			$image = @new \Opencart\System\Library\Image($source);
+			@$image->resize(self::THUMB_SIZE, self::THUMB_SIZE);
+			@$image->save($temporary);
+			clearstatcache(true, $source);
+			if (@filemtime($source) === $modified && @filesize($temporary) > 0) {
+				// Publish the complete image in one step, including when multiple tabs request it.
+				@rename($temporary, $target);
+			}
+		} catch (\Throwable $e) {
+			// A missing decoder or an unreadable image can still use the original URL.
+		} finally {
+			if (is_file($temporary)) {
+				@unlink($temporary);
+			}
+		}
+		clearstatcache(true, $target);
+		return $this->freshThumbnail($cache, $modified) ? $this->imageUrl($cache) : $original;
 	}
 
 	public function listing(string $directory, string $search, int $page, int $limit, string $preferred = '', bool $unused = false, string $mode = ''): array {
@@ -143,27 +211,19 @@ class Files extends \Opencart\System\Engine\Model {
 		}
 		$page = max(1, min($page, (int)ceil($total / $limit)));
 		$items = [];
-		$this->load->model('tool/image');
 		foreach (array_slice($paths, ($page - 1) * $limit, $limit) as $path) {
 			$name = basename($path);
 			if (is_dir(self::ROOT . $path)) {
 				$items[] = compact('name', 'path') + ['type' => 'directory'];
 				continue;
 			}
-			$href = HTTP_CATALOG . 'image/catalog/' . implode('/', array_map('rawurlencode', explode('/', $path)));
+			$href = $this->imageUrl('catalog/' . $path);
 			$thumb = $href;
-			if (!preg_match('/\.(?:ico|svg)$/iD', $name)) {
-				$size = @getimagesize(self::ROOT . $path);
-				if ($size && $size[0] * $size[1] <= 12000000) {
-					try {
-						$url = $this->model_tool_image->resize(htmlspecialchars('catalog/' . $path, ENT_QUOTES, 'UTF-8'), 120, 120);
-						if ($url) {
-							$thumb = str_replace(['%', '#', '?'], ['%25', '%23', '%3F'], $url);
-						}
-					} catch (\Throwable $e) {
-						// An unsupported codec should not block the whole folder.
-					}
-				}
+			$extension = pathinfo($name, PATHINFO_EXTENSION);
+			if (isset(self::THUMB_TYPES[strtolower($extension)])) {
+				$cache = $this->cachePath($path, $extension);
+				$modified = @filemtime(self::ROOT . $path);
+				$thumb = $modified !== false && $this->freshThumbnail($cache, $modified) ? $this->imageUrl($cache) : '';
 			}
 			$items[] = compact('name', 'path', 'href', 'thumb') + ['type' => 'image', 'group' => $groups[$path] ?? '', 'bytes' => filesize(self::ROOT . $path)];
 		}

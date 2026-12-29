@@ -162,9 +162,15 @@ class Admin extends \Opencart\System\Engine\Controller {
 			$directory = $read('directory');
 			$this->load->model('extension/ocn_admin/other/files');
 			$files = $this->model_extension_ocn_admin_other_files;
+			$mode = $read('mode');
+			if ($method === 'GET' && $mode === 'catalog_thumbnail') {
+				$this->response->addHeader('Referrer-Policy: no-referrer');
+				$this->response->addHeader('Location: ' . $files->thumbnail($read('path')));
+				$this->response->setOutput("\n");
+				return;
+			}
 			$action = $method === 'POST' ? $read('action') : '';
 			$unused = $read('unused') === '1';
-			$mode = $read('mode');
 			$manage = in_array($action, ['preview', 'move', 'remove', 'webp', 'restore'], true);
 			if (($manage || $unused || $mode !== '') && ($this->user->getGroupId() !== 1 || !$this->user->hasPermission('modify', self::ROUTE)
 				|| !$this->user->hasPermission('modify', 'common/filemanager'))) {

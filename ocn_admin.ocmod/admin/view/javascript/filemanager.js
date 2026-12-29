@@ -54,6 +54,14 @@
       return link
     }
 
+    function thumbnail(item) {
+      if (item.thumb) return item.thumb
+      const link = url()
+      link.searchParams.set('mode', 'catalog_thumbnail')
+      link.searchParams.set('path', item.path)
+      return link.href
+    }
+
     function message(text = '', level = 'info') {
       ui.message.classList.remove('alert-danger', 'alert-success', 'alert-warning', 'alert-info')
       ui.message.classList.add('alert', 'alert-' + level)
@@ -102,7 +110,10 @@
           return message(data.error, 'danger')
         }
       } else if (target) {
-        if (thumb) thumb.src = selection.thumb
+        if (thumb) {
+          thumb.referrerPolicy = 'no-referrer'
+          thumb.src = thumbnail(selection)
+        }
         target.value = 'catalog/' + selection.path
         target.dispatchEvent(new Event('input', {bubbles: true}))
         target.dispatchEvent(new Event('change', {bubbles: true}))
@@ -193,7 +204,9 @@
         picture.className = 'ocn-fm-thumb'
         picture.alt = ''
         picture.loading = 'lazy'
-        picture.src = item.thumb
+        picture.fetchPriority = 'low'
+        picture.referrerPolicy = 'no-referrer'
+        picture.src = thumbnail(item)
       }
       const name = document.createElement('span')
       name.className = 'ocn-fm-name'
@@ -957,5 +970,5 @@
     ui.limit.value = String(limit)
     load(directory, 1, current)
   }
-  window.ocnFilemanager.hasUploadRetry = true
+  window.ocnFilemanager.hasDeferredThumbnails = true
 })()

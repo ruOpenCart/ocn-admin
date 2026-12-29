@@ -156,7 +156,7 @@
   </div>
   <script>
     (function (modal) {
-      if (window.ocnFilemanager && window.ocnFilemanager.hasUploadRetry) {
+      if (window.ocnFilemanager && window.ocnFilemanager.hasDeferredThumbnails) {
         window.ocnFilemanager(modal)
       } else {
         modal.querySelector('.modal-body').textContent = '{{ fm_reload|escape("js") }}'
