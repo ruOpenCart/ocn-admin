@@ -56,7 +56,27 @@ try {
 		}
 		throw new RuntimeException('Invalid thumbnail path accepted');
 	}
-	echo "OK: cold list, on-demand thumbnail, URL encoding, warm and stale cache, path validation\n";
+
+	$search = $catalog . 'search/';
+	check(mkdir($search . 'nested', 0700, true), 'Search fixture directories');
+	for ($i = 1; $i <= 16000; $i++) {
+		$folder = $i <= 8000 ? $search : $search . 'nested/';
+		$suffix = $i % 10 === 0 ? 'HIT' : 'item';
+		check(touch($folder . sprintf('asset-%05d-%s.png', $i, $suffix)), 'Search fixture file');
+	}
+	$first = $files->listing('search', '-hit', 1, 96);
+	check($first['total'] === 1600 && !$first['truncated'], 'Search must include all 1600 matches');
+	check($first['items'][0]['path'] === 'search/asset-00010-HIT.png', 'First result uses natural ordering');
+	$last = $files->listing('search', '-hit', 99, 96);
+	check($last['total'] === 1600 && $last['page'] === 17 && count($last['items']) === 64, 'Full search result remains paginated');
+	check(end($last['items'])['path'] === 'search/nested/asset-16000-HIT.png', 'Search includes nested files on the last page');
+	try {
+		$files->listing('search', '-hit', 1, 24, '', false, 'webp');
+		throw new RuntimeException('WebP scan should retain its limit');
+	} catch (RuntimeException $e) {
+		check($e->getMessage() === 'error_limit', 'Expected special scan limit');
+	}
+	echo "OK: thumbnail cache, path validation, complete recursive search and pagination, special scan limit\n";
 } finally {
 	$entries = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($root, FilesystemIterator::SKIP_DOTS), RecursiveIteratorIterator::CHILD_FIRST);
 	foreach ($entries as $entry) {

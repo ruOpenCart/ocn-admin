@@ -3,7 +3,7 @@ namespace Opencart\Admin\Model\Extension\OcnAdmin\Other;
 
 class Files extends \Opencart\System\Engine\Model {
 	private const ROOT = DIR_IMAGE . 'catalog/';
-	private const SEARCH_LIMIT = 15000;
+	private const SPECIAL_SCAN_LIMIT = 15000;
 	private const THUMB_SIZE = 120;
 	private const THUMB_TYPES = [
 		'jpg' => IMAGETYPE_JPEG, 'jpeg' => IMAGETYPE_JPEG, 'png' => IMAGETYPE_PNG,
@@ -130,12 +130,8 @@ class Files extends \Opencart\System\Engine\Model {
 		while ($pending) {
 			$parent = array_pop($pending);
 			foreach ($this->children($parent) as $path => $name) {
-				if (($special || $search !== '') && ++$scanned > self::SEARCH_LIMIT) {
-					if ($special) {
-						throw new \RuntimeException('error_limit');
-					}
-					$truncated = true;
-					break 2;
+				if ($special && ++$scanned > self::SPECIAL_SCAN_LIMIT) {
+					throw new \RuntimeException('error_limit');
 				}
 				$match = $search === '' || mb_stripos($name, $search, 0, 'UTF-8') !== false;
 				if (is_dir(self::ROOT . $path)) {
