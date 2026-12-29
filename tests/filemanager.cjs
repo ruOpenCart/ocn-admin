@@ -10,7 +10,8 @@ const element = fm => ({
   classList: { remove: noop, add: noop, toggle: noop },
   addEventListener(type, handler) { this[type] = handler },
   querySelector: () => null, querySelectorAll: () => [],
-  append: noop, replaceChildren(...children) { this.children = children },
+  append(...children) { this.children = [...(this.children || []), ...children] },
+  replaceChildren(...children) { this.children = children },
   setAttribute: noop, removeAttribute: noop
 })
 global.window = {}
@@ -66,7 +67,7 @@ global.XMLHttpRequest = class {
   }
 }
 require(resolve(view, 'javascript/filemanager.js'))
-assert.ok(window.ocnFilemanager.hasDeferredThumbnails)
+assert.ok(window.ocnFilemanager.hasThumbnailQueue)
 const tick = () => new Promise(done => setImmediate(done))
 async function drop(canModify, locale, failRefresh = false) {
   const modal = element()
@@ -174,4 +175,51 @@ async function test() {
   assert.equal(ui['upload-retry'].hidden, true)
   console.log('OK: RU/EN upload report, lost response, selective retry, stable folder and options, double click')
 }
-test().catch(error => { console.error(error); process.exitCode = 1 })
+
+async function testThumbnails() {
+  const modal = element()
+  const nodes = [...markup.matchAll(/data-fm="([^"]+)"/g)].map(m => element(m[1]))
+  const ui = Object.fromEntries(nodes.map(n => [n.dataset.fm, n]))
+  modal.querySelectorAll = () => nodes
+  const observed = new Set()
+  let intersections
+  global.IntersectionObserver = class {
+    constructor(callback) { intersections = callback }
+    observe(picture) { observed.add(picture) }
+    unobserve(picture) { observed.delete(picture) }
+    disconnect() { observed.clear() }
+  }
+  const requests = []
+  const image = (name, thumb = '') => ({name, path: name, type: 'image', href: '/catalog/' + name, thumb})
+  let items = [image('one.jpg'), image('two.jpg'), image('three.jpg'), image('four.jpg'), image('cached.jpg', '/cache/cached.jpg')]
+  global.fetch = async url => {
+    if (url.searchParams.get('mode') === 'catalog_thumbnail') {
+      assert.equal(url.searchParams.get('format'), 'json')
+      return new Promise(done => requests.push({name: url.searchParams.get('path'), done}))
+    }
+    return {ok: true, json: async () => ({items, tree: [], directory: '', page: 1, total: items.length, limit: 24})}
+  }
+  window.ocnFilemanager(modal)
+  await tick()
+  assert.equal(requests.length, 0)
+  assert.equal(observed.size, 4)
+  assert.equal(ui.items.children[4].children[0].src, '/cache/cached.jpg')
+  intersections([...observed].map(target => ({target, isIntersecting: true})))
+  assert.deepEqual(requests.map(r => r.name), ['one.jpg', 'two.jpg'])
+  const oldPicture = ui.items.children[0].children[0]
+  items = [image('next.jpg')]
+  await ui.refresh.click()
+  intersections([...observed].map(target => ({target, isIntersecting: true})))
+  assert.equal(requests.length, 2)
+  requests[0].done({ok: true, json: async () => ({thumb: '/cache/one.jpg'})})
+  await tick()
+  assert.equal(oldPicture.src, undefined)
+  assert.deepEqual(requests.map(r => r.name), ['one.jpg', 'two.jpg', 'next.jpg'])
+  requests[1].done({ok: true, json: async () => ({thumb: '/cache/two.jpg'})})
+  requests[2].done({ok: true, json: async () => ({thumb: '/cache/next.jpg'})})
+  await tick()
+  assert.equal(ui.items.children[0].children[0].src, '/cache/next.jpg')
+  console.log('OK: cold thumbnail concurrency, warm URL, navigation cancels queued work')
+}
+
+test().then(testThumbnails).catch(error => { console.error(error); process.exitCode = 1 })

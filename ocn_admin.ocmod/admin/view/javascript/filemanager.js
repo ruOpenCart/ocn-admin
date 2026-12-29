@@ -46,6 +46,16 @@
     const cancelText = ui['batch-cancel'].textContent
     const size = bytes => (Number(bytes) / 1024).toLocaleString(undefined, {maximumFractionDigits: 1}) + ' ' + data.bytes
     const lifetime = new AbortController()
+    const visibleThumbnails = new Set()
+    let pendingThumbnails = new WeakMap()
+    let activeThumbnails = 0
+    const thumbnailObserver = typeof IntersectionObserver === 'function' ? new IntersectionObserver(entries => {
+      for (const entry of entries) {
+        if (entry.isIntersecting && pendingThumbnails.has(entry.target)) visibleThumbnails.add(entry.target)
+        else visibleThumbnails.delete(entry.target)
+      }
+      fillThumbnails()
+    }) : null
 
     function url() {
       const link = new URL('index.php', document.baseURI)
@@ -60,6 +70,42 @@
       link.searchParams.set('mode', 'catalog_thumbnail')
       link.searchParams.set('path', item.path)
       return link.href
+    }
+
+    function clearThumbnails() {
+      thumbnailObserver?.disconnect()
+      visibleThumbnails.clear()
+      pendingThumbnails = new WeakMap()
+    }
+
+    async function loadThumbnail(picture, item) {
+      const queue = pendingThumbnails
+      const link = new URL(thumbnail(item))
+      link.searchParams.set('format', 'json')
+      activeThumbnails++
+      try {
+        const response = await fetch(link, {cache: 'no-store', signal: lifetime.signal})
+        const {thumb} = response.ok ? await response.json() : {}
+        item.thumb = thumb || item.href
+      } catch {
+        item.thumb = item.href
+      } finally {
+        activeThumbnails--
+        if (!closed && pendingThumbnails === queue && picture.isConnected) picture.src = item.thumb
+        fillThumbnails()
+      }
+    }
+
+    function fillThumbnails() {
+      if (closed || reading || writing) return
+      while (activeThumbnails < 2 && visibleThumbnails.size) {
+        const picture = visibleThumbnails.values().next().value
+        const item = pendingThumbnails.get(picture)
+        visibleThumbnails.delete(picture)
+        pendingThumbnails.delete(picture)
+        thumbnailObserver?.unobserve(picture)
+        if (item && picture.isConnected) loadThumbnail(picture, item)
+      }
     }
 
     function message(text = '', level = 'info') {
@@ -206,7 +252,13 @@
         picture.loading = 'lazy'
         picture.fetchPriority = 'low'
         picture.referrerPolicy = 'no-referrer'
-        picture.src = thumbnail(item)
+        if (item.thumb) {
+          picture.src = item.thumb
+        } else {
+          pendingThumbnails.set(picture, item)
+          if (thumbnailObserver) thumbnailObserver.observe(picture)
+          else visibleThumbnails.add(picture)
+        }
       }
       const name = document.createElement('span')
       name.className = 'ocn-fm-name'
@@ -281,6 +333,7 @@
     async function load(path = directory, number = 1, preferred = '') {
       if (closed || writing) return false
       stopRead()
+      clearThumbnails()
       mode = canManage && ['trash', 'duplicates', 'webp'].includes(ui.mode.value) ? ui.mode.value : ''
       if (mode === 'webp' && data.canWebp !== '1') mode = ''
       data.mode = ui.mode.value = mode
@@ -334,12 +387,14 @@
           ui.items.removeAttribute('aria-busy')
           ui.create.disabled = ui.upload.disabled = !canModify || !!mode
           updateUploadRetry()
+          fillThumbnails()
         }
       }
     }
 
     function busy(value, keepSelection = false) {
       writing = value
+      if (!value) queueMicrotask(fillThumbnails)
       for (const element of [ui.search, ui.limit, ui.refresh, ui.files, ui.upload, ui.translit, ui.separator,
         ui.folder, ui.create, ui.name, ui.destination, ui.preview, ui.cancel, ui.back]) {
         element.disabled = value
@@ -916,6 +971,7 @@
     ui.limit.addEventListener('change', () => load())
     ui.search.addEventListener('input', () => {
       stopRead()
+      clearThumbnails()
       select(null)
       if (mode === 'webp') clearBatch()
       timer = setTimeout(() => load(), 300)
@@ -962,6 +1018,7 @@
     })
     modal.addEventListener('hidden.bs.modal', () => {
       closed = true
+      clearThumbnails()
       lifetime.abort()
       stopRead()
       uploadRequest?.abort()
@@ -970,5 +1027,5 @@
     ui.limit.value = String(limit)
     load(directory, 1, current)
   }
-  window.ocnFilemanager.hasDeferredThumbnails = true
+  window.ocnFilemanager.hasThumbnailQueue = true
 })()

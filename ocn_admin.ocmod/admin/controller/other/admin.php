@@ -164,8 +164,14 @@ class Admin extends \Opencart\System\Engine\Controller {
 			$files = $this->model_extension_ocn_admin_other_files;
 			$mode = $read('mode');
 			if ($method === 'GET' && $mode === 'catalog_thumbnail') {
+				$thumb = $files->thumbnail($read('path'));
+				if ($read('format') === 'json') {
+					$this->response->addHeader('Content-Type: application/json');
+					$this->response->setOutput(json_encode(['thumb' => $thumb], JSON_INVALID_UTF8_SUBSTITUTE));
+					return;
+				}
 				$this->response->addHeader('Referrer-Policy: no-referrer');
-				$this->response->addHeader('Location: ' . $files->thumbnail($read('path')));
+				$this->response->addHeader('Location: ' . $thumb);
 				$this->response->setOutput("\n");
 				return;
 			}
