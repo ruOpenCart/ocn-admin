@@ -12,7 +12,7 @@ foreach (['registry', 'controller', 'action'] as $file) {
 $package = dirname(__DIR__) . '/ocn_admin.ocmod/';
 require $package . 'admin/controller/other/admin.php';
 $meta = json_decode(file_get_contents($package . 'install.json'), true, 32, JSON_THROW_ON_ERROR);
-$versions = ['1.2.0-beta.3', '1.2.0-beta.2', '1.2.0-beta.1', '1.1.0', '1.0.0'];
+$versions = ['1.2.0', '1.2.0-beta.3', '1.2.0-beta.2', '1.2.0-beta.1', '1.1.0', '1.0.0'];
 foreach (range(1, 9) as $n) $versions[] = '1.1.0-beta.' . $n;
 if ($meta['ocn_schema'] !== ['format' => 1, 'from' => $versions, 'tables' => []]) {
 	throw new RuntimeException('Unexpected migration paths or DDL');
@@ -73,4 +73,4 @@ foreach ($versions as $version) {
 		throw new RuntimeException('Settings or events changed unexpectedly for ' . $version);
 	}
 }
-echo "OK Admin upgrade settings and events, 1.0.0, 1.1.0, 1.1.0-beta.1-9, 1.2.0-beta.1-3\n";
+echo "OK Admin upgrade settings and events, 1.0.0, 1.1.0, 1.1.0-beta.1-9, 1.2.0-beta.1-3, 1.2.0\n";
