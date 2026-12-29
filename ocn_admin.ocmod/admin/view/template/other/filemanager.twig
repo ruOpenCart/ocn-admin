@@ -156,7 +156,7 @@
   </div>
   <script>
     (function (modal) {
-      if (window.ocnFilemanager && window.ocnFilemanager.hasThumbnailQueue) {
+      if (window.ocnFilemanager && window.ocnFilemanager.hasFocusManagement) {
         window.ocnFilemanager(modal)
       } else {
         modal.querySelector('.modal-body').textContent = '{{ fm_reload|escape("js") }}'

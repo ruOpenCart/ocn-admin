@@ -7,6 +7,13 @@
     if (selector.startsWith('#')) return document.getElementById(selector.slice(1))
     try { return document.querySelector(selector) } catch { return null }
   }
+  const imageControls = '[data-oc-toggle="image"][data-oc-target]'
+  const editorControl = '.cke_button__opencart'
+  let openingControl
+  document.addEventListener('click', event => {
+    const control = event.target.closest?.(imageControls + ', ' + editorControl)
+    if (control) openingControl = control
+  }, true)
 
   window.ocnFilemanager = modal => {
     if (!modal || modal.dataset.fmReady) return
@@ -20,6 +27,12 @@
 
     const target = resolve(data.target)
     const thumb = resolve(data.thumb)
+    const editorContainer = window.CKEDITOR?.instances?.[data.ckeditor]?.container?.$
+    const matchesTarget = control => control?.matches(imageControls) && resolve(control.dataset.ocTarget) === target
+    const opener = data.ckeditor
+      ? editorContainer?.querySelector(editorControl)
+      : target && (matchesTarget(openingControl) ? openingControl : [...document.querySelectorAll(imageControls)].find(matchesTarget))
+    openingControl = null
     const current = target?.value?.startsWith('catalog/') ? target.value.slice(8) : ''
     const key = 'ocn.admin.files:' + new URL('.', document.baseURI).pathname + ':' + data.userId
     const canModify = data.canModify === '1'
@@ -33,6 +46,7 @@
     let selection = null
     let reading = null
     let writing = false
+    let writeFocus
     let closed = false
     let timer
     let uploadRequest
@@ -115,6 +129,26 @@
       ui.message.hidden = !text
     }
 
+    function focusedInside() {
+      const active = document.activeElement
+      return modal.contains(active) ? active : null
+    }
+
+    function focusable(element) {
+      return element?.isConnected && !element.disabled && element.getClientRects().length > 0
+    }
+
+    function focusFirst(...elements) {
+      elements.find(focusable)?.focus()
+    }
+
+    function recoverFocus(previous, ...fallbacks) {
+      if (closed || !modal.classList.contains('show')) return
+      const active = focusedInside()
+      if (focusable(active)) return
+      if (previous || document.activeElement === document.body) focusFirst(previous, ...fallbacks, modal)
+    }
+
     function select(item, button) {
       dismiss()
       selection = item
@@ -173,8 +207,10 @@
 
     function navigate(path) {
       if (writing) return
+      const focus = focusedInside()
       ui.search.value = ''
       if (mobile.matches && folders) folders.open = false
+      recoverFocus(focus, ui.refresh)
       load(path)
     }
 
@@ -298,6 +334,8 @@
     }
 
     function render(result, search, preferred) {
+      const focus = focusedInside()
+      const focusedTile = focus && ui.items.contains(focus) ? focus.closest('.ocn-fm-item') : null
       directory = result.directory
       page = Number(result.page)
       limit = Number(result.limit)
@@ -319,6 +357,8 @@
       if (index >= 0) buttons[index].scrollIntoView({block: 'nearest'})
       if (result.truncated) message(data.truncated, 'warning')
       else message(items.length ? '' : result.unused ? data.unusedEmpty : data.empty)
+      const nextTile = focusedTile && buttons[items.findIndex(item => item.path === focusedTile.title)]
+      recoverFocus(focus, nextTile, buttons[index], buttons[0], ui.up, ui.refresh)
     }
 
     function stopRead() {
@@ -333,6 +373,7 @@
     async function load(path = directory, number = 1, preferred = '') {
       if (closed || writing) return false
       stopRead()
+      const focus = focusedInside()
       clearThumbnails()
       mode = canManage && ['trash', 'duplicates', 'webp'].includes(ui.mode.value) ? ui.mode.value : ''
       if (mode === 'webp' && data.canWebp !== '1') mode = ''
@@ -358,6 +399,7 @@
       ui.items.setAttribute('aria-busy', 'true')
       ui.create.disabled = ui.upload.disabled = true
       message(data.loading)
+      recoverFocus(focus, ui.refresh)
       try {
         const response = await fetch(link, {cache: 'no-store', signal: controller.signal})
         const result = await response.json()
@@ -369,16 +411,20 @@
           return false
         }
         if (!response.ok || result.error || (mode && result.mode !== mode) || (unused && !result.unused) || !Array.isArray(result.items) || !Array.isArray(result.tree)) {
+          const active = focusedInside()
           ui.items.replaceChildren()
           message(result.error || data.listError, 'danger')
+          recoverFocus(active, ui.refresh)
           return false
         }
         render(result, search, preferred)
         return true
       } catch {
         if (controller === reading && !closed) {
+          const active = focusedInside()
           ui.items.replaceChildren()
           message(data.listError, 'danger')
+          recoverFocus(active, ui.refresh)
         }
         return false
       } finally {
@@ -393,6 +439,8 @@
     }
 
     function busy(value, keepSelection = false) {
+      const focus = focusedInside()
+      if (value) writeFocus = focus
       writing = value
       if (!value) queueMicrotask(fillThumbnails)
       for (const element of [ui.search, ui.limit, ui.refresh, ui.files, ui.upload, ui.translit, ui.separator,
@@ -409,6 +457,13 @@
         buttons()
         ui.confirm.disabled = true
       } else select(null)
+      if (value) {
+        recoverFocus(focus)
+      } else {
+        if (!closed && focusedInside() === modal && writeFocus !== modal) focusFirst(writeFocus, ui.refresh)
+        recoverFocus(focus, ui.refresh)
+        writeFocus = null
+      }
     }
 
     function form(action) {
@@ -1013,6 +1068,17 @@
       ui.drop.classList.remove('is-dragging')
       enqueue([...event.dataTransfer.files])
     })
+    modal.addEventListener('keydown', event => {
+      if (event.key !== 'Tab') return
+      const controls = [...modal.querySelectorAll('a[href], button, input, select, textarea, summary, [tabindex]')]
+        .filter(element => element.tabIndex >= 0 && focusable(element))
+      const first = controls[0]
+      const last = controls.at(-1)
+      if (event.target === modal || !first || event.target === (event.shiftKey ? first : last)) {
+        event.preventDefault()
+        focusFirst(event.shiftKey ? last : first, modal)
+      }
+    })
     modal.addEventListener('hide.bs.modal', event => {
       if (committing) event.preventDefault()
     })
@@ -1022,10 +1088,11 @@
       lifetime.abort()
       stopRead()
       uploadRequest?.abort()
+      if (focusable(opener)) opener.focus({preventScroll: true})
     }, {once: true})
 
     ui.limit.value = String(limit)
     load(directory, 1, current)
   }
-  window.ocnFilemanager.hasThumbnailQueue = true
+  window.ocnFilemanager.hasFocusManagement = true
 })()

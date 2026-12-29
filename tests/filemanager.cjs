@@ -7,16 +7,19 @@ const markup = readFileSync(resolve(view, 'template/other/filemanager.twig'), 'u
 const noop = () => {}
 const element = fm => ({
   dataset: { fm }, value: '', isConnected: true, style: { setProperty: noop },
-  classList: { remove: noop, add: noop, toggle: noop },
+  classList: { remove: noop, add: noop, toggle: noop, contains: () => false },
   addEventListener(type, handler) { this[type] = handler },
   querySelector: () => null, querySelectorAll: () => [],
+  contains: () => false,
   append(...children) { this.children = [...(this.children || []), ...children] },
   replaceChildren(...children) { this.children = children },
   setAttribute: noop, removeAttribute: noop
 })
 global.window = {}
 Object.defineProperty(global, 'localStorage', { value: { getItem: () => null, setItem: noop } })
-global.document = { baseURI: 'https://example.invalid/admin/', createElement: element }
+const documentEvents = {}
+global.document = { baseURI: 'https://example.invalid/admin/', createElement: element,
+  addEventListener(type, listener) { documentEvents[type] = listener } }
 global.matchMedia = () => ({ matches: false })
 let failListing = false
 let listingDirectory
@@ -67,7 +70,7 @@ global.XMLHttpRequest = class {
   }
 }
 require(resolve(view, 'javascript/filemanager.js'))
-assert.ok(window.ocnFilemanager.hasThumbnailQueue)
+assert.ok(window.ocnFilemanager.hasFocusManagement)
 const tick = () => new Promise(done => setImmediate(done))
 async function drop(canModify, locale, failRefresh = false) {
   const modal = element()
@@ -222,4 +225,67 @@ async function testThumbnails() {
   console.log('OK: cold thumbnail concurrency, warm URL, navigation cancels queued work')
 }
 
-test().then(testThumbnails).catch(error => { console.error(error); process.exitCode = 1 })
+async function testFocus() {
+  const modal = element()
+  modal.classList.contains = name => name === 'show'
+  const focusable = node => Object.assign(node, {
+    getClientRects: () => [{}],
+    focus() { document.activeElement = this }
+  })
+  focusable(modal)
+  const nodes = [...markup.matchAll(/data-fm="([^"]+)"/g)].map(m => focusable(element(m[1])))
+  const ui = Object.fromEntries(nodes.map(n => [n.dataset.fm, n]))
+  modal.querySelectorAll = () => nodes
+  modal.contains = node => node === modal || nodes.includes(node) || ui.items.children?.includes(node)
+  const field = element()
+  const makeOpener = () => Object.assign(focusable(element()), {
+    dataset: {ocTarget: '#input-image'}, matches: () => true
+  })
+  const first = makeOpener()
+  const actual = makeOpener()
+  document.getElementById = () => field
+  document.querySelectorAll = () => [first, actual]
+  document.createElement = name => focusable(element(name))
+  document.body = element()
+  modal.dataset = {target: '#input-image'}
+  documentEvents.click({target: {closest: () => actual}})
+  document.activeElement = document.body // OpenCart temporarily disables the button during its AJAX request.
+  global.fetch = async url => {
+    const directory = url.searchParams.get('directory')
+    return {ok: true, json: async () => ({
+      items: [{name: 'photo.png', path: 'photo.png', type: 'image', thumb: '/cache/photo.png'}],
+      tree: [], directory, page: 1, total: 1, limit: 24
+    })}
+  }
+  let upDisabled
+  Object.defineProperty(ui.up, 'disabled', {
+    get: () => upDisabled,
+    set(value) {
+      upDisabled = value
+      if (value && document.activeElement === this) document.activeElement = document.body
+    }
+  })
+  localStorage.getItem = () => '{"directory":"incoming"}'
+  window.ocnFilemanager(modal)
+  await tick()
+  ui.up.focus()
+  ui.up.click()
+  await tick()
+  assert.equal(document.activeElement, ui.items.children[0])
+  const firstTab = focusable(element())
+  const lastTab = focusable(element())
+  firstTab.tabIndex = lastTab.tabIndex = 0
+  modal.querySelectorAll = () => [firstTab, lastTab]
+  for (const [start, next, shiftKey] of [[lastTab, firstTab, false], [firstTab, lastTab, true]]) {
+    start.focus()
+    let prevented = false
+    modal.keydown({key: 'Tab', target: start, shiftKey, preventDefault() { prevented = true }})
+    assert.ok(prevented)
+    assert.equal(document.activeElement, next)
+  }
+  modal['hidden.bs.modal']()
+  assert.equal(document.activeElement, actual)
+  console.log('OK: replaced or disabled focus stays in the dialog; Tab wraps; closing restores the actual opener')
+}
+
+test().then(testThumbnails).then(testFocus).catch(error => { console.error(error); process.exitCode = 1 })
