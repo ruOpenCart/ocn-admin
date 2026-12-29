@@ -301,7 +301,7 @@
         }
         if (!response.ok || result.error || (mode && result.mode !== mode) || (unused && !result.unused) || !Array.isArray(result.items) || !Array.isArray(result.tree)) {
           ui.items.replaceChildren()
-          message(result.error || data.error, 'danger')
+          message(result.error || data.listError, 'danger')
           return false
         }
         render(result, search, preferred)
@@ -309,7 +309,7 @@
       } catch {
         if (controller === reading && !closed) {
           ui.items.replaceChildren()
-          message(data.error, 'danger')
+          message(data.listError, 'danger')
         }
         return false
       } finally {
@@ -769,7 +769,7 @@
       const body = form('upload')
       body.set('file', file)
       body.set('webp', data.canWebp === '1' && ui.webp.checked ? '1' : '0')
-      return new Promise((resolve, reject) => {
+      return new Promise(resolve => {
         const xhr = new XMLHttpRequest()
         uploadRequest = xhr
         xhr.open('POST', url())
@@ -779,12 +779,36 @@
           if (event.lengthComputable) ui.progress.value = index + event.loaded / event.total
         }
         xhr.onload = () => {
-          if (xhr.status >= 200 && xhr.status < 300 && xhr.response?.success) resolve(xhr.response)
-          else reject(new Error(xhr.response?.error || data.error))
+          const result = xhr.status >= 200 && xhr.status < 300 ? xhr.response : null
+          if (result?.success) resolve({status: 'uploaded', path: result.path})
+          else if (result?.error) resolve({status: 'failed', reason: result.error})
+          else resolve({status: 'unconfirmed'})
         }
-        xhr.onerror = xhr.onabort = xhr.ontimeout = () => reject(new Error(data.error))
+        xhr.onerror = xhr.onabort = xhr.ontimeout = () => resolve({status: 'unconfirmed'})
         xhr.send(body)
       })
+    }
+
+    function showUploadResults(results) {
+      const counts = {uploaded: 0, failed: 0, unconfirmed: 0}
+      const rows = results.map(({name, status, reason}) => {
+        counts[status]++
+        const row = document.createElement('li')
+        row.textContent = name + ' · ' + data[status] + (reason ? ' · ' + reason : '')
+        return row
+      })
+      const hasIssues = counts.uploaded !== results.length
+      const report = ui['upload-report']
+      report.classList.toggle('alert-warning', hasIssues)
+      report.classList.toggle('alert-success', !hasIssues)
+      ui['upload-counts'].textContent = [
+        data.uploaded + ' ' + counts.uploaded + ' / ' + results.length,
+        data.failed + ' ' + counts.failed,
+        data.unconfirmed + ' ' + counts.unconfirmed
+      ].join(' · ')
+      ui['upload-results'].replaceChildren(...rows)
+      ui['upload-details'].open = hasIssues
+      report.hidden = false
     }
 
     async function enqueue(files) {
@@ -794,17 +818,19 @@
       ui.progress.max = files.length
       ui.progress.value = 0
       ui.progress.hidden = false
+      ui['upload-report'].hidden = true
       let path = ''
-      const failures = []
+      const results = []
       try {
         for (const [index, file] of files.entries()) {
           if (closed || !modal.isConnected) return
           message(data.uploading + ' ' + (index + 1) + ' / ' + files.length + ' · ' + file.name)
           try {
             const result = await upload(file, index)
-            path = result.path
-          } catch (error) {
-            failures.push(file.name + ' — ' + error.message)
+            results.push({name: file.name, ...result})
+            if (result.path) path = result.path
+          } catch {
+            results.push({name: file.name, status: 'unconfirmed'})
           }
           ui.progress.value = index + 1
         }
@@ -815,14 +841,13 @@
       }
 
       if (closed) return
+      message()
+      showUploadResults(results)
       if (path) {
         ui.search.value = ''
         ui.unused.checked = false
-        if (!await load(directory, 1, path)) return
+        await load(directory, 1, path)
       }
-      const summary = data.complete + ' ' + (files.length - failures.length) + ' / ' + files.length
-      if (failures.length) message(summary + ' · ' + data.failed + ' ' + failures.join('; '), 'warning')
-      else message(summary, 'success')
     }
 
     ui.up.addEventListener('click', () => navigate(parent(directory)))
@@ -888,4 +913,5 @@
   }
   window.ocnFilemanager.hasReview = true
   window.ocnFilemanager.hasBatch = true
+  window.ocnFilemanager.hasUploadReport = true
 })()

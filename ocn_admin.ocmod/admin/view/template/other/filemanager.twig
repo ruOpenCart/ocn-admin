@@ -6,7 +6,7 @@
      data-risk="{{ fm_risk|escape('html_attr') }}"
      data-risk-move="{{ fm_risk_move|escape('html_attr') }}" data-risk-remove="{{ fm_risk_remove|escape('html_attr') }}"
      data-risk-restore="{{ fm_risk_restore|escape('html_attr') }}" data-risk-webp="{{ fm_risk_webp|escape('html_attr') }}"
-     {% for label in ['error', 'empty', 'loading', 'truncated', 'root', 'uploading', 'failed', 'complete', 'search_results', 'folder_required', 'open', 'select', 'name_required', 'confirm_move', 'confirm_remove', 'unused_empty', 'image_error', 'form_warning', 'confirm_restore', 'group', 'deleted', 'bytes', 'saved', 'refs', 'skipped', 'checking', 'converting', 'done', 'close'] %}
+     {% for label in ['error', 'empty', 'loading', 'truncated', 'root', 'uploading', 'uploaded', 'failed', 'unconfirmed', 'list_error', 'search_results', 'folder_required', 'open', 'select', 'name_required', 'confirm_move', 'confirm_remove', 'unused_empty', 'image_error', 'form_warning', 'confirm_restore', 'group', 'deleted', 'bytes', 'saved', 'refs', 'skipped', 'checking', 'converting', 'done', 'close'] %}
        data-{{ label|replace({'_': '-'}) }}="{{ _context['fm_' ~ label]|escape('html_attr') }}"
      {% endfor %}>
   <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable modal-fullscreen-md-down" id="filemanager">
@@ -66,6 +66,13 @@
           </div>
           <progress data-fm="progress" aria-label="{{ fm_uploading|escape('html_attr') }}" hidden></progress>
           <div role="status" aria-live="polite" data-fm="message" hidden></div>
+          <div class="alert my-2 text-break" data-fm="upload-report" hidden>
+            <div role="status" data-fm="upload-counts"></div>
+            <details class="mt-1" data-fm="upload-details">
+              <summary>{{ fm_upload_details|escape }}</summary>
+              <ul class="mb-0" data-fm="upload-results"></ul>
+            </details>
+          </div>
           <p data-fm="duplicates" hidden>{{ fm_duplicates_hint|escape }}</p>
           <div data-fm="batch" hidden>
             <label><input type="checkbox" class="form-check-input" data-fm="batch-all"/> {{ fm_batch_all|escape }}</label>
@@ -146,7 +153,7 @@
   </div>
   <script>
     (function (modal) {
-      if (window.ocnFilemanager && window.ocnFilemanager.hasBatch) {
+      if (window.ocnFilemanager && window.ocnFilemanager.hasUploadReport) {
         window.ocnFilemanager(modal)
       } else {
         modal.querySelector('.modal-body').textContent = '{{ fm_reload|escape("js") }}'
