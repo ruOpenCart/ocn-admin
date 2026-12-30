@@ -162,6 +162,15 @@ final class CatalogWork extends \Opencart\System\Engine\Model {
 
 	public function moveCategory(int $id, int $parent, string $revision): void {
 		$p = DB_PREFIX;
+		// A flat slug and a hierarchical slug look identical at the root.
+		// Keep the distinction across sessions. DDL must precede the transaction.
+		if (!$parent) {
+			$this->db->query("CREATE TABLE IF NOT EXISTS {$p}ocn_admin_flat_url (
+				category_id INT UNSIGNED NOT NULL, store_id INT UNSIGNED NOT NULL, language_id INT UNSIGNED NOT NULL,
+				seo_url_id INT UNSIGNED NOT NULL, fingerprint CHAR(64) NOT NULL,
+				PRIMARY KEY(category_id,store_id,language_id)
+			) ENGINE=InnoDB");
+		}
 		if ($this->db->query("SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE()
 			AND TABLE_NAME IN ('{$p}category','{$p}category_path','{$p}seo_url') AND ENGINE='InnoDB'")->num_rows !== 3) {
 			throw new \DomainException('engine');
@@ -205,6 +214,19 @@ final class CatalogWork extends \Opencart\System\Engine\Model {
 		$to = implode('_', $path);
 		$destination = implode('_', array_slice($path, 0, -1));
 		$table = DB_PREFIX . 'seo_url';
+		$markers = DB_PREFIX . 'ocn_admin_flat_url';
+		$flat = [];
+		if ($destination === '' || $from === (string)$id) {
+			$engine = $this->db->query("SELECT ENGINE FROM information_schema.TABLES
+				WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='$markers'")->row['ENGINE'] ?? null;
+			if ($engine !== null && $engine !== 'InnoDB') throw new \DomainException('engine');
+		}
+		if (isset($engine)) {
+			foreach ($this->db->query("SELECT * FROM $markers WHERE category_id=$id$lock")->rows as $marker) {
+				$flat[$marker['seo_url_id']] = $marker['fingerprint'];
+			}
+			if (!$preview) $this->db->query("DELETE FROM $markers WHERE category_id=$id");
+		}
 		// Match a complete path segment, not sibling IDs such as 2 and 20.
 		$urls = $this->db->query("SELECT seo_url_id,store_id,language_id,`value`,keyword FROM {$table}
 			WHERE `key`='path' AND (`value` IN ('$from','$destination') OR `value` LIKE '$from!_%' ESCAPE '!')
@@ -227,11 +249,16 @@ final class CatalogWork extends \Opencart\System\Engine\Model {
 			$keyword = $url['keyword'];
 			// Only rebase hierarchical keywords. A flat child remains flat.
 			if ($value === $from) {
-				if (str_contains($keyword, '/') || $from === (string)$id) {
+				$fingerprint = hash('sha256', serialize([$store,$lang,$keyword]));
+				$wasFlat = ($flat[$seoId] ?? null) === $fingerprint;
+				if (str_contains($keyword, '/') || ($from === (string)$id && !$wasFlat)) {
 					$prefix = $destination === '' ? '' : ($known[$store][$lang][$destination] ?? null);
 					if ($prefix === null) throw new \DomainException('seo_conflict');
 					$parts = explode('/', $keyword);
 					$keyword = ($prefix === '' ? '' : $prefix . '/') . end($parts);
+				} elseif (!$preview && $destination === '') {
+					$this->db->query("INSERT INTO $markers (category_id,store_id,language_id,seo_url_id,fingerprint)
+						VALUES ($id,$store,$lang,$seoId,'$fingerprint')");
 				}
 			} elseif (str_contains($keyword, '/')) {
 				$root = $known[$store][$lang][$from] ?? '';
@@ -308,16 +335,25 @@ final class CatalogWork extends \Opencart\System\Engine\Model {
 		};
 		$p = DB_PREFIX;
 		$state = [];
+		$seo = "`key`='product_id' AND `value`='$id'";
 		foreach ($tables as $table) {
 			$suffix = $lock ? ' FOR UPDATE' : '';
 			$rows = $this->db->query("SELECT * FROM $p$table WHERE {$kind}_id=$id$suffix")->rows;
 			if ($table === $kind && !$rows) throw new \DomainException('missing');
+			if ($table === 'category_path') {
+				$levels = array_column($rows, 'path_id', 'level');
+				ksort($levels, SORT_NUMERIC);
+				if (!$levels || (int)end($levels) !== $id) throw new \DomainException('missing');
+				$path = implode('_', array_map('intval', $levels));
+				// OpenCart rewrites the whole subtree when saving a category.
+				$seo = "`key`='path' AND (`value`='$path' OR `value` LIKE '$path!_%' ESCAPE '!')";
+			}
 			$values = array_map('serialize', $rows);
 			sort($values, SORT_STRING);
 			$state[$table] = $values;
 		}
 		$suffix = $lock ? ' FOR UPDATE' : '';
-		$state['seo'] = $this->db->query("SELECT * FROM {$p}seo_url WHERE `key`='{$kind}_id' AND value='$id' ORDER BY seo_url_id$suffix")->rows;
+		$state['seo'] = $this->db->query("SELECT * FROM {$p}seo_url WHERE $seo ORDER BY seo_url_id$suffix")->rows;
 		return hash('sha256', serialize($state));
 	}
 

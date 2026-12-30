@@ -18,6 +18,7 @@ services:
       BULK_DB_PASS: $BULK_DB_PASS
     volumes:
       - ./bulk.php:/test.php:ro
+      - ./work_db.php:/work_db.php:ro
       - ../ocn_admin.ocmod/admin:/module:ro
       - ../../../upload/system:/system:ro
       - ../../../upload/admin/model/catalog/product.php:/product.php:ro

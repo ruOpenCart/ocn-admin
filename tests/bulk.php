@@ -75,7 +75,7 @@ echo "Bulk product status OK\n";
 
 require '/module/model/order_work.php';
 require '/module/model/catalog_work.php';
-$db->query("CREATE TABLE fixture_order (order_id INT PRIMARY KEY, store_id INT, order_status_id INT, date_added DATETIME, date_modified DATETIME, total INT, store_name TEXT, language_code TEXT, currency_code TEXT)");
+$db->query("CREATE TABLE fixture_order (order_id INT PRIMARY KEY, store_id INT, order_status_id INT, date_added DATETIME, date_modified DATETIME, total INT, store_name TEXT, language_code TEXT, currency_code TEXT, currency_value DECIMAL(15,8))");
 $db->query("CREATE TABLE fixture_order_status (order_status_id INT, language_id INT, name TEXT)");
 $db->query("CREATE TABLE fixture_order_history (order_id INT, order_history_id INT)");
 $db->query("CREATE TABLE fixture_user (user_id INT PRIMARY KEY, status INT)");
@@ -83,7 +83,7 @@ $db->query("INSERT INTO fixture_user VALUES (1,1),(2,1)");
 $db->query("CREATE TABLE fixture_store (store_id INT PRIMARY KEY)");
 $db->query("INSERT INTO fixture_store VALUES (1)");
 foreach ([[1,0,1],[2,0,1],[3,1,1],[4,0,2]] as [$id,$store,$status]) {
-	$db->query("INSERT INTO fixture_order VALUES ($id,$store,$status,'2026-01-01 06:00:00',NOW(),10,'Demo','ru-ru','USD')");
+	$db->query("INSERT INTO fixture_order VALUES ($id,$store,$status,'2026-01-01 06:00:00',NOW(),10,'Demo','ru-ru','USD',1.5)");
 }
 $r->set('model_setting_setting',new class {
 	private array $data = [];
@@ -120,3 +120,4 @@ check((int)$batch['total']===2);
 check($catalog->undoPrices((int)$batch['batch_id'])['changed']===[1]);
 check((int)$db->query('SELECT price FROM fixture_product WHERE product_id=2')->row['price']===11);
 echo "Queue, stale assignments, roles, stores and safe price restore OK\n";
+require '/work_db.php';

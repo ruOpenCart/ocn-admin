@@ -14,7 +14,7 @@ final class OrderWork extends \Opencart\System\Engine\Model {
 
 	public function products(int $id): array {
 		$p = DB_PREFIX;
-		$items = $this->db->query("SELECT order_product_id, product_id, name, model, quantity, price, total
+		$items = $this->db->query("SELECT order_product_id, product_id, name, model, quantity, price, total, tax
 			FROM {$p}order_product WHERE order_id=$id ORDER BY order_product_id")->rows;
 		$options = [];
 		foreach ($this->db->query("SELECT order_product_id,name,value,type FROM {$p}order_option WHERE order_id=$id ORDER BY order_option_id")->rows as $row) {
@@ -31,7 +31,7 @@ final class OrderWork extends \Opencart\System\Engine\Model {
 		$p = DB_PREFIX;
 		$language = (int)$this->config->get('config_language_id');
 		$row = $this->db->query("SELECT o.order_id,o.store_name,o.order_status_id,o.date_modified,o.total,o.store_id,
-			o.language_code,o.currency_code,s.name AS status,
+			o.language_code,o.currency_code,o.currency_value,s.name AS status,
 			(SELECT MAX(h.order_history_id) FROM {$p}order_history h WHERE h.order_id=o.order_id) AS history_id
 			FROM `{$p}order` o LEFT JOIN {$p}order_status s ON s.order_status_id=o.order_status_id AND s.language_id=$language
 			WHERE o.order_id=$id")->row;
@@ -44,15 +44,38 @@ final class OrderWork extends \Opencart\System\Engine\Model {
 		return array_column($this->model_localisation_order_status->getOrderStatuses(), 'name', 'order_status_id');
 	}
 
+	// Format only the display copy. History comparisons must use raw order amounts.
+	private function displayItems(array $items, callable $money): array {
+		foreach ($items as &$item) {
+			$tax = $this->config->get('config_tax') ? (float)($item['tax'] ?? 0) : 0;
+			$item['price'] = $money((float)$item['price'] + $tax);
+			$item['total'] = $money((float)$item['total'] + $tax * (int)$item['quantity']);
+		}
+		return $items;
+	}
+
 	public function read(int $id): array {
 		$order = $this->summary($id);
+		$code = $order['currency_code'];
+		$rate = (float)$order['currency_value'];
+		$money = function (float $amount) use ($code, $rate): string {
+			if ($rate <= 0) return '—';
+			$value = $this->currency->format($amount, $code, $rate);
+			return $value === '' ? (string)round($amount * $rate, 4) : html_entity_decode($value, ENT_QUOTES | ENT_HTML5, 'UTF-8');
+		};
+		$order['total'] = $money((float)$order['total']);
 		$this->prepare();
-		$data = ['order'=>$order, 'products'=>$this->products($id), 'notes'=>[], 'history'=>[], 'metadata'=>[]];
+		$data = ['order'=>$order, 'products'=>$this->displayItems($this->products($id), $money), 'notes'=>[], 'history'=>[], 'metadata'=>[]];
 		foreach (['note'=>['notes', 25], 'items'=>['history', 10], 'meta'=>['metadata', 1]] as $kind => [$key, $limit]) {
 			$rows = $this->db->query("SELECT entry_id,user_id,content,created FROM " . self::TABLE . "
 				WHERE order_id=$id AND kind='$kind' ORDER BY entry_id DESC LIMIT $limit")->rows;
 			foreach ($rows as $row) {
 				$row['content'] = json_decode($row['content'], true, 10, JSON_THROW_ON_ERROR);
+				if ($kind === 'items') {
+					foreach (['before','after'] as $side) {
+						$row['content'][$side] = $this->displayItems($row['content'][$side], $money);
+					}
+				}
 				$data[$key][] = $row;
 			}
 		}

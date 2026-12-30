@@ -135,7 +135,7 @@ $r->set('db', $fixture = new class {
 		if (str_contains($sql, 'FROM test_category_to_store')) return (object)['rows'=>[['category_id'=>2,'store_id'=>0]]];
 		if (str_contains($sql, 'JOIN test_language')) return (object)['rows'=>[['category_id'=>3,'code'=>'en-gb']]];
 		if (str_contains($sql, 'FROM test_category c')) return (object)['rows'=>$this->rows];
-		if (str_contains($sql, 'FROM `test_order`')) return (object)['row'=>['order_id'=>1]];
+		if (str_contains($sql, 'FROM `test_order`')) return (object)['row'=>['order_id'=>1,'currency_code'=>'USD','currency_value'=>1,'total'=>0]];
 		return (object)['rows'=>[]];
 	}
 });
@@ -177,6 +177,7 @@ check(count($updates) === 5 && str_contains($updates[0], "'4_2',keyword='new/mid
 check(!str_contains(implode("\n", $fixture->queries), 'date_modified'), 'OpenCart 4.1 category columns');
 check(str_contains(implode("\n", $fixture->queries), 'FOR UPDATE') && str_contains(implode("\n", $fixture->queries), '(3,4,0),(3,2,1),(3,3,2)'), 'Locked path replacement');
 $orders = new Opencart\Admin\Model\Extension\OcnAdmin\OrderWork($r);
+$r->set('currency', new class { public function format(float $amount): string { return (string)$amount; } });
 check($orders->read(1)['metadata']['priority'] === 'normal', 'Default priority');
 $orders->metadata(1, 0, 'test', 'urgent');
 check(str_contains(end($fixture->queries), '"priority":"urgent"'), 'Stored priority');
