@@ -2,7 +2,7 @@
 
 ![OCN — Админка для OpenCart 4.1](images/banner.png)
 
-## Рабочее место, каталог и заказы в 1.3.0-beta.1
+## Рабочее место, каталог и заказы в 1.3.0
 
 После установки или замены файлов откройте **OCN → Админка** с правом изменения. На следующей странице появятся новые действия, если включены соответствующие функции модуля.
 
@@ -80,7 +80,7 @@
 >
 > OCMOD changes and file operations can break the store or delete images. Test the action on a test store first. Proceed on a live store only if you understand the consequences. Make an independent backup of the files and database before any destructive action.
 
-[Версия 1.3.0-beta.1](CHANGELOG.md) · `ocn_admin.ocmod.zip` · [Выпуски](https://github.com/ruOpenCart/ocn-admin/releases)
+[Версия 1.3.0](CHANGELOG.md) · `ocn_admin.ocmod.zip` · [Выпуски](https://github.com/ruOpenCart/ocn-admin/releases)
 
 Модуль «OCN: Админка» добавляет поиск в шапку, фильтры товаров и заказов, менеджер изображений и редактор OCMOD. Функции подключаются через события OpenCart. Настройки можно менять независимо для каждой функции.
 
