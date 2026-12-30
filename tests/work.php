@@ -123,10 +123,14 @@ foreach ([2=>'cycle', 3=>'cycle', 99=>'missing', 1=>'conflict'] as $parent => $e
 $r->set('db', $fixture = new class {
 	public array $queries = [];
 	public array $rows = [];
+	public array $urls = [];
+	public bool $collision = false;
 	public function escape(string $value): string { return $value; }
 	public function query(string $sql): object {
 		$this->queries[] = $sql;
-		if (str_contains($sql, 'information_schema')) return (object)['num_rows'=>2];
+		if (str_contains($sql, 'information_schema')) return (object)['num_rows'=>3];
+		if (str_contains($sql, 'FROM test_seo_url WHERE store_id=')) return (object)['num_rows'=>(int)$this->collision];
+		if (str_contains($sql, 'FROM test_seo_url')) return (object)['rows'=>$this->urls];
 		if (str_contains($sql, 'FROM test_category c')) return (object)['rows'=>$this->rows];
 		if (str_contains($sql, 'FROM `test_order`')) return (object)['row'=>['order_id'=>1]];
 		return (object)['rows'=>[]];
@@ -148,8 +152,22 @@ $fixture->rows[0]['sort_order'] = 2;
 $c->action();
 check(json_decode($response->getOutput(), true) === ['error'=>$en['error_conflict']] && end($fixture->queries) === 'ROLLBACK', 'Stale move');
 $fixture->rows[0]['sort_order'] = 0;
+$fixture->urls = [];
+foreach ([[0,1,'4','new'], [0,1,'1_2','old/middle'], [0,1,'1_2_3','old/middle/end'],
+	[0,2,'4','neu'], [0,2,'1_2','alt/mitte'], [1,1,'1_2','flat'], [1,1,'1_2_3','child']] as $index => $url) {
+	$fixture->urls[] = ['seo_url_id'=>$index+1] + array_combine(['store_id','language_id','value','keyword'], $url);
+}
+$fixture->collision = true;
+$c->action();
+check(json_decode($response->getOutput(), true) === ['error'=>$en['error_seo_conflict']] && end($fixture->queries) === 'ROLLBACK', 'SEO collision aborts move');
+$fixture->collision = false;
 $c->action();
 check(json_decode($response->getOutput(), true) === ['success'=>true] && end($fixture->queries) === 'COMMIT', 'Fresh move');
+$updates = array_values(array_filter($fixture->queries, fn($sql) => str_starts_with($sql, 'UPDATE test_seo_url')));
+check(count($updates) === 5 && str_contains($updates[0], "'4_2',keyword='new/middle'")
+	&& str_contains($updates[1], "'4_2_3',keyword='new/middle/end'") && str_contains($updates[2], "keyword='neu/mitte'")
+	&& str_contains($updates[3], "keyword='flat'") && str_contains($updates[4], "keyword='child'"), 'SEO paths across stores and languages');
+check(!str_contains(implode("\n", $fixture->queries), 'date_modified'), 'OpenCart 4.1 category columns');
 check(str_contains(implode("\n", $fixture->queries), 'FOR UPDATE') && str_contains(implode("\n", $fixture->queries), '(3,4,0),(3,2,1),(3,3,2)'), 'Locked path replacement');
 $orders = new Opencart\Admin\Model\Extension\OcnAdmin\OrderWork($r);
 check($orders->read(1)['metadata']['priority'] === 'normal', 'Default priority');

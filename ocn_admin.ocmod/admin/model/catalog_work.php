@@ -93,7 +93,7 @@ final class CatalogWork extends \Opencart\System\Engine\Model {
 	public function tree(bool $lock = false): array {
 		$p = DB_PREFIX;
 		$language = (int)$this->config->get('config_language_id');
-		$rows = $this->db->query("SELECT c.category_id AS id,c.parent_id,c.sort_order,c.date_modified,c.status,d.name
+		$rows = $this->db->query("SELECT c.category_id AS id,c.parent_id,c.sort_order,c.status,d.name
 			FROM {$p}category c LEFT JOIN {$p}category_description d ON d.category_id=c.category_id AND d.language_id=$language
 			ORDER BY c.sort_order,d.name,c.category_id" . ($lock ? ' FOR UPDATE' : ''))->rows;
 		$revision = hash('sha256', serialize($rows));
@@ -132,7 +132,7 @@ final class CatalogWork extends \Opencart\System\Engine\Model {
 	public function moveCategory(int $id, int $parent, string $revision): void {
 		$p = DB_PREFIX;
 		if ($this->db->query("SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE()
-			AND TABLE_NAME IN ('{$p}category','{$p}category_path') AND ENGINE='InnoDB'")->num_rows !== 2) {
+			AND TABLE_NAME IN ('{$p}category','{$p}category_path','{$p}seo_url') AND ENGINE='InnoDB'")->num_rows !== 3) {
 			throw new \DomainException('engine');
 		}
 		$this->db->query('START TRANSACTION');
@@ -142,6 +142,7 @@ final class CatalogWork extends \Opencart\System\Engine\Model {
 			if (!hash_equals($tree['revision'], $revision)) throw new \DomainException('conflict');
 			$ids = $values = [];
 			foreach (self::movedPaths($tree['rows'], $id, $parent) as $node => $path) {
+				if ($node === $id) $this->moveSeoUrls($tree['rows'], $id, $path);
 				$ids[] = $node;
 				foreach ($path as $level => $ancestor) $values[] = "($node,$ancestor,$level)";
 				if (count($values) >= 500) {
@@ -150,7 +151,7 @@ final class CatalogWork extends \Opencart\System\Engine\Model {
 				}
 			}
 			if ($ids) $this->replacePaths($ids, $values);
-			$this->db->query("UPDATE {$p}category SET parent_id=$parent,date_modified=NOW() WHERE category_id=$id");
+			$this->db->query("UPDATE {$p}category SET parent_id=$parent WHERE category_id=$id");
 			$this->db->query('COMMIT');
 		} catch (\Throwable $e) {
 			$this->db->query('ROLLBACK');
@@ -158,6 +159,64 @@ final class CatalogWork extends \Opencart\System\Engine\Model {
 		}
 		$this->cache->delete('category');
 		$this->cache->delete('product');
+	}
+
+	private function moveSeoUrls(array $rows, int $id, array $path): void {
+		$parents = array_column($rows, 'parent_id', 'id');
+		$old = [];
+		for ($node = $id; $node; $node = $parents[$node]) {
+			if (!isset($parents[$node]) || isset($old[$node])) throw new \DomainException('cycle');
+			$old[$node] = $node;
+		}
+		$from = implode('_', array_reverse($old));
+		$to = implode('_', $path);
+		$destination = implode('_', array_slice($path, 0, -1));
+		$table = DB_PREFIX . 'seo_url';
+		// Match a complete path segment, not sibling IDs such as 2 and 20.
+		$urls = $this->db->query("SELECT seo_url_id,store_id,language_id,`value`,keyword FROM {$table}
+			WHERE `key`='path' AND (`value` IN ('$from','$destination') OR `value` LIKE '$from!_%' ESCAPE '!')
+			ORDER BY LENGTH(`value`),seo_url_id FOR UPDATE")->rows;
+		$known = [];
+		foreach ($urls as $url) {
+			$store = (int)$url['store_id'];
+			$lang = (int)$url['language_id'];
+			$value = $url['value'];
+			if (isset($known[$store][$lang][$value])) throw new \DomainException('seo_conflict');
+			$known[$store][$lang][$value] = $url['keyword'];
+		}
+		foreach ($urls as $url) {
+			$store = (int)$url['store_id'];
+			$lang = (int)$url['language_id'];
+			$value = $url['value'];
+			if ($value === $destination) continue;
+			$seoId = (int)$url['seo_url_id'];
+			$newValue = $to . substr($value, strlen($from));
+			$keyword = $url['keyword'];
+			// Only rebase hierarchical keywords. A flat child remains flat.
+			if ($value === $from) {
+				if (str_contains($keyword, '/') || $from === (string)$id) {
+					$prefix = $destination === '' ? '' : ($known[$store][$lang][$destination] ?? null);
+					if ($prefix === null) throw new \DomainException('seo_conflict');
+					$parts = explode('/', $keyword);
+					$keyword = ($prefix === '' ? '' : $prefix . '/') . end($parts);
+				}
+			} elseif (str_contains($keyword, '/')) {
+				$root = $known[$store][$lang][$from] ?? '';
+				if ($root === '' || !str_starts_with($keyword, $root . '/')) throw new \DomainException('seo_conflict');
+				$keyword = $known[$store][$lang][$to] . substr($keyword, strlen($root));
+			}
+			if (strlen($newValue) > 255 || mb_strlen($keyword) > 768) throw new \DomainException('seo_conflict');
+			$newKey = $this->quote($keyword);
+			$newPath = $this->quote($newValue);
+			$oldPath = $this->quote($value);
+			// Use the database collation and lock matching rows/gaps before writing.
+			if ($this->db->query("SELECT seo_url_id FROM {$table} WHERE store_id=$store AND seo_url_id<>$seoId
+				AND ((language_id=$lang AND `key`='path' AND `value`=$newPath)
+					OR (keyword=$newKey AND NOT (`key`='path' AND `value` IN ($oldPath,$newPath) AND language_id<>$lang)))
+				LIMIT 1 FOR UPDATE")->num_rows) throw new \DomainException('seo_conflict');
+			$this->db->query("UPDATE {$table} SET `value`=$newPath,keyword=$newKey WHERE seo_url_id=$seoId");
+			$known[$store][$lang][$newValue] = $keyword;
+		}
 	}
 
 	private function replacePaths(array $ids, array $values): void {
@@ -170,7 +229,7 @@ final class CatalogWork extends \Opencart\System\Engine\Model {
 		$p = DB_PREFIX;
 		if ($before !== null && $after !== null && $before !== $after) {
 			if (!self::valid('sort_order', $before) || !self::valid('sort_order', $after)) throw new \InvalidArgumentException('invalid');
-			$this->db->query("UPDATE {$p}category SET sort_order=" . (int)$after . ", date_modified=NOW() WHERE category_id=$id AND sort_order=" . (int)$before);
+			$this->db->query("UPDATE {$p}category SET sort_order=" . (int)$after . " WHERE category_id=$id AND sort_order=" . (int)$before);
 			if (!$this->db->countAffected()) throw new \DomainException('conflict');
 			$this->cache->delete('category');
 		}

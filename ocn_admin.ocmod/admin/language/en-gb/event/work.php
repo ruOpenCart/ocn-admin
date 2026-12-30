@@ -65,6 +65,7 @@ $_['add_note'] = 'Add comment';
 $_['tags'] = 'Tags';
 $_['manager'] = 'Manager';
 $_['tree'] = 'Category tree';
+$_['error_seo_conflict'] = 'Move cancelled. Check the uniqueness, length and structure of SEO URLs for the branch and new parent in every store and language.';
 $_['tree_search'] = 'Search by name or ID';
 $_['tree_root'] = 'Top level';
 $_['tree_parent'] = 'Parent category';
