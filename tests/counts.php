@@ -105,3 +105,52 @@ check($route === 'extension/vendor/catalog/product.getTotalProducts', 'Another e
 $db->pdo->exec('UPDATE test_product SET status = 0 WHERE product_id = 1');
 check(requestRegistry($db)->model_catalog_product->getTotalProducts($menu) === 1, 'Stale count across requests');
 echo "OK: category totals, one batch per store/language, filters, switches, route and request isolation\n";
+
+require "$core/system/library/cache/file.php";
+require "$core/system/library/cache.php";
+define('DIR_CACHE', sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'ocn-counts-' . bin2hex(random_bytes(8)) . DIRECTORY_SEPARATOR);
+if (!mkdir(DIR_CACHE, 0700)) throw new RuntimeException('Cannot create cache fixture');
+$cache = new Opencart\System\Library\Cache('file');
+$lookup = static function (array $options = [], string $currency = 'RUB') use ($db,$menu,$cache): int {
+	$r = requestRegistry($db);
+	$r->cache = $cache;
+	$r->session = (object)['data'=>['currency'=>$currency]];
+	foreach ($options + ['cache_engine'=>'file'] as $name=>$value) $r->config->set($name,$value);
+	$route = 'common/menu';
+	$args = [];
+	$r->event->trigger('controller/common/menu/before', [&$route,&$args]);
+	return $r->model_catalog_product->getTotalProducts($menu);
+};
+try {
+	$start = $db->queries;
+	check($lookup() === 1 && $lookup() === 1 && $db->queries === $start+1, 'Miss then hit across registries');
+	$file = glob(DIR_CACHE . 'cache.product.ocn_admin.counts.*')[0];
+	$value = json_decode(file_get_contents($file),true,8,JSON_THROW_ON_ERROR);
+	check($value['expires'] > time() && $value['expires'] <= time()+60, 'Bounded expiry');
+	$value['expires'] = time()-1;
+	file_put_contents($file,json_encode($value));
+	check($lookup() === 1 && $db->queries === $start+2, 'Ignore stale envelope');
+	$start = $db->queries;
+	check($lookup(['config_store_id'=>1]) === 2 && $lookup(['config_language_id'=>2]) === 1, 'Store and language cache isolation');
+	$lookup(['config_tax'=>1]);
+	$lookup(['config_customer_group_id'=>2]);
+	$lookup([], 'EUR');
+	check($db->queries === $start+5, 'Separate contexts');
+	$lookup(['re_catalog_fast'=>0]);
+	$lookup(['other_admin_counts'=>0]);
+	$lookup(['cache_engine'=>'redis']);
+	check($db->queries === $start+8, 'Switches and exact-key adapters');
+	$db->pdo->exec('UPDATE test_product SET status=1 WHERE product_id=1');
+	$cache->delete('product');
+	check($lookup() === 2 && $db->queries === $start+9, 'Product invalidation');
+	$cache->delete('product.ocn_admin.counts');
+	check($lookup() === 2 && $db->queries === $start+10, 'Category invalidation');
+	$lookup(['config_store_id'=>99]);
+	$lookup(['config_store_id'=>99]);
+	check($db->queries === $start+12, 'Do not cache an empty result');
+} finally {
+	$cache->clear();
+	unset($cache,$lookup);
+	rmdir(DIR_CACHE);
+}
+echo "OK: real file cache, cross-request hit, expiry, contexts, switches, invalidation and empty responses\n";

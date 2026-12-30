@@ -284,6 +284,9 @@ final class Work extends \Opencart\System\Engine\Controller {
 
 	public function guardedResult(string &$route, array &$args, mixed &$output): void {
 		$guard = $this->registry->get('ocn_edit_guard');
+		if (!$guard && $route === 'catalog/category.save' && !empty(json_decode($this->response->getOutput(), true)['success'])) {
+			$this->cache->delete('product.ocn_admin.counts');
+		}
 		if (!$guard) {
 			$kind = $route === 'catalog/product.save' ? 'product' : 'category';
 			if ($route !== self::TARGET[$kind] . '.save' || !$this->forms($kind)) return;
@@ -310,6 +313,7 @@ final class Work extends \Opencart\System\Engine\Controller {
 			$data['ocn_revision'] = $this->model_extension_ocn_admin_catalog_work->revision($guard->kind, $guard->id, true);
 			$this->db->query('COMMIT');
 			$this->cache->delete($guard->kind);
+			if ($guard->kind === 'category') $this->cache->delete('product.ocn_admin.counts');
 			$this->json($data);
 		} catch (\Throwable $e) {
 			$this->db->query('ROLLBACK');
