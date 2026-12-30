@@ -52,7 +52,9 @@ class Counts extends \Opencart\System\Engine\Model {
 	private function getCounts(int $store, int $language): array {
 		// One product may belong to several descendants of the same parent.
 		$prefix = DB_PREFIX;
-		$sql = "SELECT cp.path_id, COUNT(DISTINCT pc.product_id) AS total
+		// MySQL may otherwise pair every product with every store category.
+		$hint = defined('OCN_RE_VERSION') && (string)$this->config->get('re_catalog_fast') !== '0' ? 'STRAIGHT_JOIN ' : '';
+		$sql = "SELECT {$hint}cp.path_id, COUNT(DISTINCT pc.product_id) AS total
 			FROM `{$prefix}product_to_category` pc
 			INNER JOIN `{$prefix}product` p ON p.product_id = pc.product_id AND p.status = 1 AND p.date_available <= NOW()
 			INNER JOIN `{$prefix}product_to_store` ps ON ps.product_id = pc.product_id AND ps.store_id = $store
