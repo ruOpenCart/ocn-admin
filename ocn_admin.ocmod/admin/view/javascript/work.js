@@ -245,7 +245,7 @@
         });
     }
 
-    const productHeadings = [t.name,t.model,t.quantity,t.price,t.total,t.options];
+    const productHeadings = [t.name,t.model,t.order_quantity,t.unit_price,t.total,t.options];
     const productRows = rows => rows.map(row => [row.name,row.model,row.quantity,row.price,row.total,
         row.options.map(option => option.name + ' = ' + option.value).join(', ')]);
     async function categoryTree() {
