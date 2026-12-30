@@ -49,13 +49,14 @@ final class OrderWork extends \Opencart\System\Engine\Model {
 		$this->prepare();
 		$data = ['order'=>$order, 'products'=>$this->products($id), 'notes'=>[], 'history'=>[], 'metadata'=>[]];
 		foreach (['note'=>['notes', 25], 'items'=>['history', 10], 'meta'=>['metadata', 1]] as $kind => [$key, $limit]) {
-			$rows = $this->db->query("SELECT user_id,content,created FROM " . self::TABLE . "
+			$rows = $this->db->query("SELECT entry_id,user_id,content,created FROM " . self::TABLE . "
 				WHERE order_id=$id AND kind='$kind' ORDER BY entry_id DESC LIMIT $limit")->rows;
 			foreach ($rows as $row) {
 				$row['content'] = json_decode($row['content'], true, 10, JSON_THROW_ON_ERROR);
 				$data[$key][] = $row;
 			}
 		}
+		$data['revision'] = (int)($data['metadata'][0]['entry_id'] ?? 0);
 		$data['metadata'] = $data['metadata'][0]['content'] ?? ['tags'=>'', 'manager'=>0];
 		$data['metadata'] += ['priority'=>'normal'];
 		$data['users'] = array_column($this->db->query("SELECT user_id,username FROM " . DB_PREFIX . "user WHERE status=1 ORDER BY username LIMIT 500")->rows, 'username', 'user_id');
@@ -75,9 +76,64 @@ final class OrderWork extends \Opencart\System\Engine\Model {
 		$this->append($id, 'note', ['note'=>$note]);
 	}
 
-	public function metadata(int $id, int $manager, string $tags, ?string $priority = null): void {
-		$this->summary($id);
+	public function assign(int $id, int $manager, string $tags, string $priority, int $revision): void {
 		$this->prepare();
+		$this->db->query('START TRANSACTION');
+		try {
+			$this->db->query("SELECT order_id FROM `" . DB_PREFIX . "order` WHERE order_id=$id FOR UPDATE");
+			$row = $this->db->query("SELECT entry_id FROM " . self::TABLE . " WHERE order_id=$id AND kind='meta' ORDER BY entry_id DESC LIMIT 1 FOR UPDATE")->row;
+			if ($revision !== (int)($row['entry_id'] ?? 0)) throw new \DomainException('conflict');
+			$this->metadata($id, $manager, $tags, $priority, false);
+			$this->db->query('COMMIT');
+		} catch (\Throwable $e) {
+			$this->db->query('ROLLBACK');
+			throw $e;
+		}
+	}
+
+	public function inbox(int $store, string $view, ?int $hours = null, int $page = 1): array {
+		$this->load->model('setting/setting');
+		$p = DB_PREFIX;
+		if ($store < 0 || ($store && !$this->db->query("SELECT store_id FROM {$p}store WHERE store_id=$store")->num_rows)) throw new \DomainException('missing');
+		$settings = $this->model_setting_setting;
+		$config = $settings->getSetting('config', $store);
+		$zone = new \DateTimeZone($config['config_timezone'] ?? $this->config->get('config_timezone'));
+		$status = (int)($config['config_order_status_id'] ?? $this->config->get('config_order_status_id'));
+		if (!$status) throw new \DomainException('missing');
+		if ($hours !== null) {
+			if (!$this->user->hasPermission('modify', 'extension/ocn_admin/other/admin')) throw new \DomainException('denied');
+			if ($hours < 1 || $hours > 720) throw new \InvalidArgumentException('invalid');
+			$settings->editSetting('ocn_admin_due', ['ocn_admin_due_hours'=>$hours], $store);
+		}
+		$hours = max(1, (int)($settings->getSetting('ocn_admin_due', $store)['ocn_admin_due_hours'] ?? 24));
+		$threshold = (new \DateTimeImmutable('@' . (time() - 3600 * $hours)))->setTimezone($zone)->format('Y-m-d H:i:s');
+		$user = (int)$this->user->getId();
+		$manager = "COALESCE(JSON_UNQUOTE(JSON_EXTRACT(w.content,'$.manager')),0)";
+		$urgent = "JSON_UNQUOTE(JSON_EXTRACT(w.content,'$.priority'))='urgent'";
+		$late = "o.date_added<='$threshold'";
+		$where = match ($view) {
+			'mine' => "$manager=$user", 'free' => "$manager=0", 'urgent' => $urgent,
+			'late' => $late, 'alerts' => "$late AND $manager=$user",
+			default => throw new \InvalidArgumentException('invalid')
+		};
+		$this->prepare();
+		$table = self::TABLE;
+		$offset = max(0, $page - 1) * 50;
+		$rows = $this->db->query("SELECT o.order_id, o.date_added FROM `{$p}order` o LEFT JOIN $table w
+			ON w.entry_id=(SELECT MAX(m.entry_id) FROM $table m WHERE m.order_id=o.order_id AND m.kind='meta')
+			WHERE o.store_id=$store AND o.order_status_id=$status AND $where ORDER BY o.date_added,o.order_id LIMIT $offset,51")->rows;
+		$more = count($rows)>50;
+		if ($more) array_pop($rows);
+		foreach ($rows as &$row) {
+			$date = new \DateTimeImmutable($row['date_added'], $zone);
+			$row['due'] = $date->setTimestamp($date->getTimestamp()+3600*$hours)->format('Y-m-d H:i T');
+		}
+		return compact('rows','hours','more','status');
+	}
+
+	public function metadata(int $id, int $manager, string $tags, ?string $priority = null, bool $prepare = true): void {
+		$this->summary($id);
+		if ($prepare) $this->prepare();
 		if ($priority === null) {
 			// Older clients only send manager and tags.
 			$last = $this->db->query("SELECT content FROM " . self::TABLE . " WHERE order_id=$id AND kind='meta' ORDER BY entry_id DESC LIMIT 1")->row;
@@ -106,9 +162,10 @@ final class OrderWork extends \Opencart\System\Engine\Model {
 		if ($tables !== 2) throw new \DomainException('engine');
 
 		$this->load->model('setting/store');
-		$changed = $skipped = $failed = [];
+		$changed = $skipped = $failed = $diff = $retry = [];
 		foreach ($rows as $id => $row) {
 			$store = null;
+			$started = false;
 			try {
 				$store = $this->model_setting_store->createStoreInstance((int)$row['store_id'], $row['language_code'], $row['currency_code']);
 				$store->session->data['currency'] = $row['currency_code'];
@@ -116,11 +173,16 @@ final class OrderWork extends \Opencart\System\Engine\Model {
 				$store->request->post = ['order_id'=>$id, 'order_status_id'=>$target, 'notify'=>0, 'override'=>0, 'comment'=>''];
 				$this->db->query('START TRANSACTION');
 				$this->db->query("SELECT order_id FROM `{$p}order` WHERE order_id=$id FOR UPDATE");
-				if ($this->summary($id) !== $row) {
+				$actualRow = $this->summary($id);
+				if ($actualRow !== $row) {
+					foreach ($row as $field => $value) {
+						if ($value !== $actualRow[$field]) $diff[$id][] = [$field, $value, $actualRow[$field]];
+					}
 					$this->db->query('ROLLBACK');
 					$skipped[] = $id;
 					continue;
 				}
+				$started = true;
 				$store->load->controller('api/order');
 				$result = json_decode($store->response->getOutput(), true, 8, JSON_THROW_ON_ERROR);
 				if (empty($result['success'])) throw new \DomainException('invalid');
@@ -131,6 +193,7 @@ final class OrderWork extends \Opencart\System\Engine\Model {
 			} catch (\Throwable $e) {
 				$this->db->query('ROLLBACK');
 				$failed[] = $id;
+				if (!$started) $retry[] = $id;
 				$this->log->write('OCN Admin: status change failed for order #' . $id);
 			} finally {
 				if ($store) {
@@ -139,6 +202,6 @@ final class OrderWork extends \Opencart\System\Engine\Model {
 				}
 			}
 		}
-		return compact('changed','skipped','failed');
+		return compact('changed','skipped','failed','diff','retry');
 	}
 }

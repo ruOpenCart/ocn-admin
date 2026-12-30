@@ -25,6 +25,7 @@ final class Views extends \Opencart\System\Engine\Controller {
 		foreach ($data['columns'] as $key => $visible) {
 			$data['labels'][$key] = $this->language->get('view_column_' . ($key === 'extra' ? $type : $key));
 		}
+		$data['role_save'] = $this->user->hasPermission('modify', 'extension/ocn_admin/other/admin');
 		$data['type'] = $type;
 		$data['store'] = $store;
 		$data['required'] = $type === 'product' ? 'name' : 'order_id';
@@ -52,7 +53,7 @@ final class Views extends \Opencart\System\Engine\Controller {
 			case 'save':
 				if (!is_array($post['filters'] ?? []) || !is_array($post['columns'] ?? null)) throw new \InvalidArgumentException('invalid');
 				$filters = array_map([$this, 'decode'], $post['filters'] ?? []);
-				$id = $model->save($type, $store, trim($this->decode($post['name'] ?? '')), $filters, $post['columns'], $post['widths'] ?? []);
+				$id = $model->save($type, $store, trim($this->decode($post['name'] ?? '')), $filters, $post['columns'], $post['widths'] ?? [], ($post['role'] ?? '') === '1');
 				break;
 			case 'apply':
 				break;

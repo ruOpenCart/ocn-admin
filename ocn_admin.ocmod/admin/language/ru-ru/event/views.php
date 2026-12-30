@@ -31,3 +31,4 @@ $_['view_column_total'] = 'Итого';
 $_['view_column_added'] = 'Дата добавления';
 $_['view_column_modified'] = 'Дата изменения';
 $_['view_width'] = 'Ширина, px';
+$_['view_role'] = 'Только колонки для группы';

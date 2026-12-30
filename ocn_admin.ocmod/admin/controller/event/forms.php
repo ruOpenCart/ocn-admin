@@ -27,6 +27,21 @@ class Forms extends \Opencart\System\Engine\Controller {
 			$options[$key] = $this->language->get('ocn_forms_' . $key);
 		}
 
+		$kind = $match[1];
+		$id = (int)($this->request->get[$kind . '_id'] ?? 0);
+		if ($id > 0 && $this->user->hasPermission('access', 'catalog/' . $kind)
+			&& $this->user->hasPermission('access', 'extension/ocn_admin/other/admin')) {
+			$this->load->model('setting/extension');
+			foreach (['activity','trash','translate'] as $code) {
+				if ($kind === 'category' && $code === 'activity') continue;
+				$target = 'extension/ocn_' . $code . '/other/' . $code;
+				if (!$this->user->hasPermission('access', $target)
+					|| ($this->model_setting_extension->getExtensionByCode('other', $code)['extension'] ?? '') !== 'ocn_' . $code) continue;
+				$args = $code === 'translate' ? 'q=' . $id . '&missing=0&store=' . max(0,(int)($this->request->get['filter_store_id'] ?? 0)) : 'entity_id=' . $id;
+				$options['links']['OCN ' . ucfirst($code)] = html_entity_decode($this->url->link($target,
+					'user_token=' . $this->session->data['user_token'] . '&kind=' . $kind . '&' . $args), ENT_QUOTES, 'UTF-8');
+			}
+		}
 		$json = htmlspecialchars(json_encode($options, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE), ENT_QUOTES, 'UTF-8');
 		$style = '<link rel="stylesheet" href="' . $assets . 'stylesheet/forms.css?v=' . filemtime($view . 'stylesheet/forms.css') . '">';
 		$script = '<script defer data-ocn-forms="' . $json . '" src="' . $assets . 'javascript/forms.js?v=' . filemtime($view . 'javascript/forms.js') . '"></script>';

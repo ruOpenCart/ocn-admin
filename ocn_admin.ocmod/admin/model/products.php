@@ -13,7 +13,7 @@ class Products extends \Opencart\System\Engine\Model {
 		$offset = max(0, (int)$data['start']);
 		$limit = (int)$data['limit'] > 0 ? (int)$data['limit'] : 20;
 
-		$rows = $this->db->query("SELECT p.*, pd.*" . $this->source($data) . " ORDER BY $sort $order, p.product_id $order LIMIT $offset, $limit")->rows;
+		$rows = $this->db->query("SELECT p.*, pd.*, p.product_id AS product_id, COALESCE(pd.name, p.model) AS name" . $this->source($data) . " ORDER BY $sort $order, p.product_id $order LIMIT $offset, $limit")->rows;
 
 		foreach ($rows as &$row) {
 			$row['variant'] = $row['variant'] ? json_decode($row['variant'], true) : [];
@@ -30,7 +30,8 @@ class Products extends \Opencart\System\Engine\Model {
 	private function source(array $data): string {
 		$p = DB_PREFIX;
 		$language = (int)$this->config->get('config_language_id');
-		$sql = " FROM `{$p}product` p JOIN `{$p}product_description` pd ON pd.product_id = p.product_id WHERE pd.language_id = $language";
+		$joinDescription = !empty($data['filter_no_translation']) ? 'LEFT JOIN' : 'JOIN';
+		$sql = " FROM `{$p}product` p $joinDescription `{$p}product_description` pd ON pd.product_id = p.product_id AND pd.language_id = $language WHERE 1=1";
 
 		if (isset($data['filter_store_id']) && $data['filter_store_id'] !== '') {
 			$store = (int)$data['filter_store_id'];
@@ -76,6 +77,17 @@ class Products extends \Opencart\System\Engine\Model {
 			$sql .= " AND EXISTS (SELECT 1 FROM {$p}product_code sku JOIN {$p}product_code dup
 				ON dup.code='SKU' AND dup.value=sku.value AND dup.product_code_id<>sku.product_code_id
 				WHERE sku.product_id=p.product_id AND sku.code='SKU' AND TRIM(sku.value)<>'')";
+		}
+		if (!empty($data['filter_no_price'])) $sql .= ' AND p.price <= 0';
+		if (!empty($data['filter_no_translation'])) {
+			$sql .= " AND EXISTS (SELECT 1 FROM {$p}language l WHERE l.status=1 AND NOT EXISTS
+				(SELECT 1 FROM {$p}product_description d WHERE d.product_id=p.product_id AND d.language_id=l.language_id AND TRIM(d.name)<>''))";
+		}
+		if (!empty($data['filter_no_conflict'])) {
+			$sql .= " AND EXISTS (SELECT 1 FROM {$p}seo_url a JOIN {$p}seo_url b
+				ON a.store_id=b.store_id AND a.language_id=b.language_id AND a.keyword=b.keyword AND a.seo_url_id<>b.seo_url_id
+				WHERE a.`key`='product_id' AND a.`value`=CAST(p.product_id AS BINARY) AND a.keyword<>''"
+				. (isset($store) ? " AND a.store_id=$store" : '') . ")";
 		}
 		if (!empty($data['filter_no_image'])) {
 			$sql .= " AND (p.image IS NULL OR TRIM(p.image) IN ('', 'no_image.png'))";

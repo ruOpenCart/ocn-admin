@@ -120,7 +120,7 @@ foreach (['ru-ru','en-gb'] as $lang) {
 	$route = 'catalog/product';
 	$html = $twig->render($route . '.twig', $data);
 	$event->index($route, $data, $html);
-	checkProducts(substr_count($html,'name="filter_no_') === 5 && str_contains($html,'products.js') && str_contains($html,'form="form-product"'), 'Header');
+	checkProducts(substr_count($html,'name="filter_no_') === 8 && str_contains($html,'products.js') && str_contains($html,'form="form-product"'), 'Header');
 	checkProducts(str_contains($html,$lang === 'ru-ru' ? 'Без описания' : 'No description'), 'Language');
 	$route = 'catalog/product_form';
 	$data = ['back'=>'index.php?route=catalog/product&amp;user_token=test'];

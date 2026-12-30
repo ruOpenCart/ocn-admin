@@ -4,7 +4,7 @@
       <select class="form-select flex-grow-1 w-auto" style="max-width:100%;min-width:0" id="ocn-view-select" aria-label="{{ view_select }}">
         <option value="">{{ view_select }}</option>
         {% for item in items %}
-          <option value="{{ item.view_id }}"{% if item.view_id == current %} selected{% endif %}>{{ item.name|e }}</option>
+          <option value="{{ item.view_id }}"{% if item.kind is defined and item.kind != type and not role_save|default(false) %} data-read-only{% endif %}{% if item.view_id == current %} selected{% endif %}>{% if item.kind is defined and item.kind != type %}{{ view_role }} · {% endif %}{{ item.name|e }}</option>
         {% endfor %}
       </select>
       <button type="button" class="btn btn-outline-primary" data-view-op="apply" disabled>{{ view_apply }}</button>
@@ -12,7 +12,8 @@
       <button type="button" class="btn btn-outline-secondary text-body-emphasis" data-view-op="columns" data-bs-toggle="collapse" data-bs-target="#ocn-view-columns" aria-expanded="false" aria-controls="ocn-view-columns"><i class="fa-solid fa-table-columns"></i> {{ view_columns }}</button>
       <button type="button" class="btn btn-outline-secondary text-body-emphasis" data-view-op="reset">{{ view_reset }}</button>
       <input class="form-control w-auto flex-grow-1" style="min-width:0" type="text" id="ocn-view-name" maxlength="60" autocomplete="off" placeholder="{{ view_name }}" aria-label="{{ view_name }}"/>
-      <button type="button" class="btn btn-primary" data-view-op="save">{{ view_save }}</button>
+      {% if role_save|default(false) %}<label><input type="checkbox" class="form-check-input" id="ocn-role"/> {{ view_role }}</label>{% endif %}
+      <button type="button" class="btn btn-primary" data-view-op="save" >{{ view_save }}</button>
     </div>
     <div id="ocn-view-columns" class="collapse">
       <p class="small text-body-secondary my-2">{{ view_hint }}</p>

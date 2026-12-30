@@ -63,7 +63,20 @@ final class Work extends \Opencart\System\Engine\Controller {
 			default => ''
 		};
 		if (!$kind || !$this->lists($kind) || !str_contains($output, '</head>')) return;
-		$options = ['kind'=>$kind, 'modify'=>$this->active(self::TARGET[$kind], true), 'labels'=>$this->translations()];
+		$options = ['kind'=>$kind, 'manage'=>$this->active(self::ROUTE, true), 'modify'=>$this->active(self::TARGET[$kind], true), 'user'=>(int)$this->user->getId(), 'labels'=>$this->translations()];
+		if ($kind === 'order') {
+			$options['shops'] = [0=>(string)$this->config->get('config_name')];
+			if ($this->user->hasPermission('access', 'extension/ocn_activity/other/activity')) {
+				$this->load->model('setting/extension');
+				if (($this->model_setting_extension->getExtensionByCode('other','activity')['extension'] ?? '') === 'ocn_activity') {
+					$options['activity'] = html_entity_decode($this->url->link('extension/ocn_activity/other/activity',
+						'user_token=' . $this->session->data['user_token'] . '&kind=order'), ENT_QUOTES, 'UTF-8');
+				}
+			}
+			foreach ($this->db->query("SELECT store_id,name FROM " . DB_PREFIX . "store ORDER BY name")->rows as $shop) {
+				$options['shops'][$shop['store_id']] = $shop['name'];
+			}
+		}
 		$options['url'] = html_entity_decode($this->url->link(self::ROUTE . '.work', 'user_token=' . $this->session->data['user_token']), ENT_QUOTES, 'UTF-8');
 		$output = str_replace('</head>', $this->asset('work', $options) . '</head>', $output);
 	}
@@ -91,7 +104,7 @@ final class Work extends \Opencart\System\Engine\Controller {
 			$kind = $data['kind'] ?? '';
 			$op = $data['op'] ?? '';
 			if (!is_string($kind) || !isset(self::TARGET[$kind]) || !$this->lists($kind)) throw new \DomainException('denied');
-			$read = ($kind === 'order' && in_array($op, ['record','statuses'], true))
+			$read = ($kind === 'order' && in_array($op, ['record','statuses','inbox'], true))
 				|| ($kind === 'category' && $op === 'tree');
 			if (!$read && !$this->active(self::TARGET[$kind], true)) throw new \DomainException('denied');
 			$id = $data['id'] ?? 0;
@@ -110,6 +123,7 @@ final class Work extends \Opencart\System\Engine\Controller {
 		$model = $this->model_extension_ocn_admin_catalog_work;
 		if ($kind === 'category') {
 			if ($op === 'tree') return $model->tree();
+			if ($op === 'impact') return $model->impact($id, $data['parent_id'], $data['revision']);
 			if ($op === 'move') {
 				$parent = $data['parent_id'] ?? null;
 				if (($data['ack'] ?? false) !== true || !$id || !is_int($parent) || $parent < 0 || $parent > 2147483647
@@ -128,6 +142,8 @@ final class Work extends \Opencart\System\Engine\Controller {
 			'save' => $model->inline($id, $data['before'], $data['after']),
 			'duplicate' => ($data['ack'] ?? false) === true ? ['id'=>$model->duplicate($id, $data['groups'])] : throw new \InvalidArgumentException('invalid'),
 			'choices' => $model->choices(),
+			'audit' => ['rows'=>$model->recent()],
+			'undo' => ($data['ack'] ?? false) === true ? $model->undoPrices($id) : throw new \DomainException('denied'),
 			'preview' => $this->catalogPreview($data),
 			'apply' => $this->catalogApply($data),
 			default => throw new \InvalidArgumentException('invalid')
@@ -180,6 +196,12 @@ final class Work extends \Opencart\System\Engine\Controller {
 		$this->load->model('extension/ocn_admin/order_work');
 		$model = $this->model_extension_ocn_admin_order_work;
 		switch ($op) {
+			case 'inbox':
+			case 'deadline':
+				$store = $data['store'] ?? 0;
+				$hours = $op === 'deadline' ? ($data['hours'] ?? false) : null;
+				if (!is_int($store) || ($hours !== null && !is_int($hours))) throw new \InvalidArgumentException('invalid');
+				return $model->inbox($store, $data['view'], $hours, min(100000, max(1,(int)($data['page'] ?? 1))));
 			case 'record':
 				return $model->read($id);
 			case 'statuses':
@@ -190,23 +212,28 @@ final class Work extends \Opencart\System\Engine\Controller {
 			case 'metadata':
 				$manager = $data['manager'] ?? null;
 				if (!is_int($manager) || $manager < 0) throw new \InvalidArgumentException('invalid');
-				$model->metadata($id, $manager, $data['tags'], $data['priority'] ?? null);
+				if (!is_int($data['revision'] ?? null)) throw new \InvalidArgumentException('invalid');
+				$model->assign($id, $manager, $data['tags'], $data['priority'], $data['revision']);
 				return $model->read($id);
 			case 'preview':
 				$status = $data['status'] ?? null;
 				$statuses = $model->statuses();
 				if (!is_int($status) || !isset($statuses[$status]) || !$status) throw new \InvalidArgumentException('invalid');
 				$rows = $items = [];
-				foreach (\Opencart\Admin\Model\Extension\OcnAdmin\CatalogWork::ids($data['ids'] ?? null, 25) as $orderId) {
+				foreach (\Opencart\Admin\Model\Extension\OcnAdmin\CatalogWork::ids($data['ids'] ?? null, 100) as $orderId) {
 					$row = $model->summary($orderId);
-					if ((int)$row['order_status_id'] === 0 || (int)$row['order_status_id'] === $status) continue;
+					if ((int)$row['order_status_id'] === 0 || (int)$row['order_status_id'] === $status) {
+						$items[] = [$orderId,$row['store_name'],$row['status'],$this->translations()['skipped']];
+						continue;
+					}
 					$rows[$orderId] = $row;
 					$items[] = [$orderId, $row['store_name'], $row['status'], $statuses[$status]];
 				}
 				return ['ticket'=>$rows ? $this->plan('order', $rows, $status) : '', 'rows'=>$items];
 			case 'apply':
 				$plan = $this->consume('order', $data);
-				return $model->applyStatus($plan['rows'], $plan['target']);
+				$result = $model->applyStatus($plan['rows'], $plan['target']);
+				return $result + ['target'=>$plan['target'], 'author'=>(int)$this->user->getId(), 'time'=>gmdate('c')];
 			default:
 				throw new \InvalidArgumentException('invalid');
 		}

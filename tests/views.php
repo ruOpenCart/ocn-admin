@@ -31,10 +31,13 @@ $r->config->set('other_admin_status', 1);
 $r->config->set('other_admin_lists', 1);
 $r->user = new class {
 	public int $id = 7;
+	public int $group = 3;
+	public bool $manage = false;
+	public function getGroupId(): int { return $this->group; }
 	public string $deny = '';
 	public function getId(): int { return $this->id; }
 	public function isLogged(): bool { return $this->id > 0; }
-	public function hasPermission(string $mode, string $route): bool { return $mode === 'access' && $route !== $this->deny; }
+	public function hasPermission(string $mode, string $route): bool { return ($mode === 'access' || $this->manage) && $route !== $this->deny; }
 };
 // Adapt MySQL metadata, DDL and conflict syntax to the memory database.
 $r->db = new class {
@@ -126,6 +129,17 @@ $r->request->post['ocn_risk_ack'] = '1';
 $c->action();
 verify($r->response->json['deleted'] === $id, 'delete confirmed');
 denied(fn() => $m->read('product', '0', $id), 'missing');
+
+denied(fn() => $m->save('product','0','Team',$filters,$cols,[],true), 'permission');
+$r->user->manage = true;
+$role = $m->save('product','0','Team',$filters,$cols,[],true);
+$r->user->manage = false;
+$r->user->id = 17;
+verify($m->read('product','0',$role)['filters'] === [], 'No personal filters in team columns');
+denied(fn() => $m->remove('product','0',$role), 'missing');
+denied(fn() => $m->read('product','5',$role), 'missing');
+$r->user->group++;
+denied(fn() => $m->read('product','0',$role), 'missing');
 
 $twig = new Twig\Environment(new Twig\Loader\FilesystemLoader("$base/view/template"), ['autoescape'=>false, 'strict_variables'=>true]);
 foreach (['ru-ru', 'en-gb'] as $locale) {

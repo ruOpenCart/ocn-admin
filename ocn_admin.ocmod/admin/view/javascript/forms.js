@@ -10,6 +10,42 @@
     const $ = window.jQuery;
     if (!$ || !window.bootstrap || !record || !save || !back || form.dataset.ocToggle !== 'ajax' || form.classList.contains('ocn-form')) return;
 
+    if (labels.links) {
+        const nav = document.createElement('div');
+        nav.className = 'd-flex flex-wrap gap-2 mb-2';
+        for (const [name, href] of Object.entries(labels.links)) {
+            const link = document.createElement('a');
+            link.className = 'btn btn-outline-secondary btn-sm';
+            link.textContent = name;
+            link.href = href;
+            link.target = '_blank';
+            link.rel = 'noopener noreferrer';
+            nav.append(link);
+        }
+        form.before(nav);
+    }
+    if (labels.type === 'product' && Number(record.value)) {
+        const params = new URLSearchParams(location.search);
+        const fields = {
+            translation:'input[id^="input-name-"]', price:'#input-price',
+            conflict:'input[id^="input-keyword-"]', seo:'input[id^="input-keyword-"]',
+            image:'button[data-oc-toggle="image"][data-oc-target="#input-image"]'
+        };
+        for (const [name, selector] of Object.entries(fields)) {
+            if (params.get('filter_no_' + name) !== '1') continue;
+            const candidates = Array.from(form.querySelectorAll(selector));
+            const field = candidates.find(item => !item.value.trim()) || candidates[0];
+            if (!field) continue;
+            const tabs = [];
+            for (let pane = field.closest('.tab-pane'); pane; pane = pane.parentElement.closest('.tab-pane')) {
+                const tab = form.querySelector('a[href="#' + CSS.escape(pane.id) + '"]');
+                if (tab) tabs.unshift(tab);
+            }
+            for (const tab of tabs) bootstrap.Tab.getOrCreateInstance(tab).show();
+            requestAnimationFrame(() => field.focus());
+            break;
+        }
+    }
     const revision = document.createElement('input');
     revision.type = 'hidden';
     revision.name = 'ocn_revision';

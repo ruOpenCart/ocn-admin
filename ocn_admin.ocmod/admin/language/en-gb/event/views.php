@@ -31,3 +31,4 @@ $_['view_column_total'] = 'Total';
 $_['view_column_added'] = 'Date added';
 $_['view_column_modified'] = 'Date modified';
 $_['view_width'] = 'Width, px';
+$_['view_role'] = 'Group columns only';

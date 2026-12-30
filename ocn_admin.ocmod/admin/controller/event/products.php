@@ -2,7 +2,7 @@
 namespace Opencart\Admin\Controller\Extension\OcnAdmin\Event;
 
 class Products extends \Opencart\System\Engine\Controller {
-	private const MISSING = ['image', 'description', 'seo', 'sku', 'duplicate_sku'];
+	private const MISSING = ['image', 'description', 'seo', 'sku', 'duplicate_sku', 'price', 'translation', 'conflict'];
 
 	private function enabled(): bool {
 		return $this->config->get('other_admin_status') && $this->config->get('other_admin_lists') && $this->user->hasPermission('access', 'catalog/product');
@@ -55,6 +55,9 @@ class Products extends \Opencart\System\Engine\Controller {
 			}
 		}
 
+		if (str_contains($url, 'route=catalog/product&') && isset($this->request->get['page'])) {
+			$params['page'] = max(1,(int)$this->request->get['page']);
+		}
 		foreach ($params as $key => $value) {
 			if (!str_contains($url, '&amp;' . $key . '=') && !str_contains($url, '&' . $key . '=')) {
 				$url .= '&amp;' . $key . '=' . $value;

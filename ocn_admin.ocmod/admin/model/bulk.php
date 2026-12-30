@@ -47,6 +47,9 @@ class Bulk extends \Opencart\System\Engine\Model {
 				case 'filter_model':
 					$this->ensure(!empty($value));
 					break;
+				case 'filter_no_price':
+				case 'filter_no_translation':
+				case 'filter_no_conflict':
 				case 'filter_no_image':
 				case 'filter_no_description':
 				case 'filter_no_sku':

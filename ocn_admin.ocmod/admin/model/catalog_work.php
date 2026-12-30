@@ -129,6 +129,37 @@ final class CatalogWork extends \Opencart\System\Engine\Model {
 		}
 	}
 
+	public function impact(int $id, int $parent, string $revision): array {
+		$tree = $this->tree();
+		if (!hash_equals($tree['revision'], $revision)) throw new \DomainException('conflict');
+		$parents = array_column($tree['rows'], 'parent_id', 'id');
+		$paths = [];
+		foreach (self::movedPaths($tree['rows'], $id, $parent) as $node=>$path) {
+			$old = [];
+			for ($n=$node; $n; $n=$parents[$n]) {
+				if (!isset($parents[$n]) || isset($old[$n])) throw new \DomainException('cycle');
+				$old[$n] = $n;
+			}
+			$paths[$node] = [implode('_', array_reverse($old)), implode('_', $path)];
+		}
+		$p = DB_PREFIX;
+		$ids = implode(',',array_keys($paths));
+		$total = (int)$this->db->query("SELECT COUNT(DISTINCT product_id) AS total FROM {$p}product_to_category WHERE category_id IN ($ids)")->row['total'];
+		$stores = $this->db->query("SELECT category_id,store_id FROM {$p}category_to_store WHERE category_id IN ($ids) ORDER BY category_id,store_id")->rows;
+		$missing = $this->db->query("SELECT c.category_id,l.code FROM {$p}category c JOIN {$p}language l ON l.status=1
+			LEFT JOIN {$p}category_description d ON d.language_id=l.language_id AND d.category_id=c.category_id
+			WHERE c.category_id IN ($ids) AND COALESCE(TRIM(d.name),'')='' ORDER BY c.category_id,l.code")->rows;
+		$conflict = false;
+		$urls = [];
+		try {
+			$urls = $this->moveSeoUrls($tree['rows'], $id, explode('_',$paths[$id][1]), true);
+		} catch (\DomainException $e) {
+			if ($e->getMessage() !== 'seo_conflict') throw $e;
+			$conflict = true;
+		}
+		return compact('paths','stores','total','missing','conflict','urls');
+	}
+
 	public function moveCategory(int $id, int $parent, string $revision): void {
 		$p = DB_PREFIX;
 		if ($this->db->query("SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE()
@@ -161,7 +192,9 @@ final class CatalogWork extends \Opencart\System\Engine\Model {
 		$this->cache->delete('product');
 	}
 
-	private function moveSeoUrls(array $rows, int $id, array $path): void {
+	private function moveSeoUrls(array $rows, int $id, array $path, bool $preview = false): array {
+		$changes = [];
+		$lock = $preview ? '' : ' FOR UPDATE';
 		$parents = array_column($rows, 'parent_id', 'id');
 		$old = [];
 		for ($node = $id; $node; $node = $parents[$node]) {
@@ -175,7 +208,7 @@ final class CatalogWork extends \Opencart\System\Engine\Model {
 		// Match a complete path segment, not sibling IDs such as 2 and 20.
 		$urls = $this->db->query("SELECT seo_url_id,store_id,language_id,`value`,keyword FROM {$table}
 			WHERE `key`='path' AND (`value` IN ('$from','$destination') OR `value` LIKE '$from!_%' ESCAPE '!')
-			ORDER BY LENGTH(`value`),seo_url_id FOR UPDATE")->rows;
+			ORDER BY LENGTH(`value`),seo_url_id$lock")->rows;
 		$known = [];
 		foreach ($urls as $url) {
 			$store = (int)$url['store_id'];
@@ -213,10 +246,12 @@ final class CatalogWork extends \Opencart\System\Engine\Model {
 			if ($this->db->query("SELECT seo_url_id FROM {$table} WHERE store_id=$store AND seo_url_id<>$seoId
 				AND ((language_id=$lang AND `key`='path' AND `value`=$newPath)
 					OR (keyword=$newKey AND NOT (`key`='path' AND `value` IN ($oldPath,$newPath) AND language_id<>$lang)))
-				LIMIT 1 FOR UPDATE")->num_rows) throw new \DomainException('seo_conflict');
-			$this->db->query("UPDATE {$table} SET `value`=$newPath,keyword=$newKey WHERE seo_url_id=$seoId");
+				LIMIT 1$lock")->num_rows) throw new \DomainException('seo_conflict');
+			$changes[] = [$store,$lang,$url['keyword'],$keyword];
+			if (!$preview) $this->db->query("UPDATE {$table} SET `value`=$newPath,keyword=$newKey WHERE seo_url_id=$seoId");
 			$known[$store][$lang][$newValue] = $keyword;
 		}
+		return $changes;
 	}
 
 	private function replacePaths(array $ids, array $values): void {
@@ -350,8 +385,67 @@ final class CatalogWork extends \Opencart\System\Engine\Model {
 		return $rows;
 	}
 
+	private function journal(): string {
+		$table = DB_PREFIX . 'ocn_admin_bulk_log';
+		$this->db->query("CREATE TABLE IF NOT EXISTS $table (
+			batch_id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, user_id INT UNSIGNED NOT NULL,
+			operation VARCHAR(24) NOT NULL, total INT NOT NULL, created DATETIME NOT NULL,
+			prices MEDIUMTEXT NULL, restored DATETIME NULL
+		) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+		return $table;
+	}
+
+	public function recent(): array {
+		$table = $this->journal();
+		return $this->db->query("SELECT batch_id,user_id,operation,total,created,
+			(prices IS NOT NULL AND restored IS NULL) AS can_restore FROM $table ORDER BY batch_id DESC LIMIT 25")->rows;
+	}
+
+	public function undoPrices(int $batch): array {
+		$table = $this->journal();
+		$product = DB_PREFIX . 'product';
+		$changed = $skipped = $diff = [];
+		if ($this->db->query("SELECT 1 FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE()
+			AND TABLE_NAME IN ('$table','$product') AND ENGINE='InnoDB'")->num_rows !== 2) throw new \DomainException('engine');
+		$this->db->query('START TRANSACTION');
+		try {
+			$record = $this->db->query("SELECT prices FROM $table WHERE batch_id=$batch AND restored IS NULL FOR UPDATE")->row;
+			if (empty($record['prices'])) throw new \DomainException('expired');
+			foreach (json_decode($record['prices'], true, 6, JSON_THROW_ON_ERROR) as $id=>[$before,$after,$modified]) {
+				$id = (int)$id;
+				$row = $this->db->query("SELECT price,date_modified FROM $product WHERE product_id=$id FOR UPDATE")->row;
+				if (!$row || $row['price'] !== $after || $row['date_modified'] !== $modified) {
+					$skipped[] = $id;
+					$diff[$id][] = ['price',$after,$row['price'] ?? null];
+					continue;
+				}
+				if (!self::valid('price',$before)) throw new \DomainException('invalid');
+				$this->db->query("UPDATE $product SET price=" . $this->quote($before) . ",date_modified=NOW() WHERE product_id=$id");
+				$changed[] = $id;
+			}
+			$this->db->query("UPDATE $table SET restored=UTC_TIMESTAMP() WHERE batch_id=$batch");
+			$this->logChanges($table, 'restore', $changed);
+			$this->db->query('COMMIT');
+		} catch (\Throwable $e) {
+			$this->db->query('ROLLBACK');
+			throw $e;
+		}
+		if ($changed) $this->cache->delete('product');
+		return compact('changed','skipped','diff');
+	}
+
+	private function logChanges(string $table, string $op, array $changed, array $prices = []): void {
+		$count = count($changed);
+		if (!$count) return;
+		$author = (int)$this->user->getId();
+		$json = $prices ? $this->quote(json_encode($prices, JSON_THROW_ON_ERROR)) : 'NULL';
+		$this->db->query("INSERT INTO $table (user_id,operation,total,created,prices)
+			VALUES ($author," . $this->quote($op) . ",$count,UTC_TIMESTAMP(),$json)");
+	}
+
 	public function bulkApply(array $rows, array $spec): array {
-		$changed = $skipped = [];
+		$journal = $this->journal();
+		$changed = $skipped = $diff = $prices = [];
 		$op = $spec['op'];
 		$p = DB_PREFIX;
 		$tables = ["{$p}product"];
@@ -372,6 +466,7 @@ final class CatalogWork extends \Opencart\System\Engine\Model {
 			foreach ($rows as $id => $row) {
 				$current = $this->bulkRow($id, $spec, true);
 				if ($current !== $row) {
+					$diff[$id][] = [$op,$row['before'],$current['before'] ?? null];
 					$skipped[] = $id;
 					continue;
 				}
@@ -384,15 +479,20 @@ final class CatalogWork extends \Opencart\System\Engine\Model {
 					$this->model_catalog_product->addAttribute($id, $spec['id'], $spec['language'], ['text'=>$spec['content']]);
 				}
 				$this->db->query("UPDATE {$p}product SET $set WHERE product_id=$id");
+				if (in_array($op,['percent','amount'],true)) {
+					$saved = $this->db->query("SELECT price,date_modified FROM {$p}product WHERE product_id=$id")->row;
+					$prices[$id] = [$row['before'],$saved['price'],$saved['date_modified']];
+				}
 				$changed[] = $id;
 			}
+			$this->logChanges($journal,$op,$changed,$prices);
 			$this->db->query('COMMIT');
 		} catch (\Throwable $e) {
 			$this->db->query('ROLLBACK');
 			throw $e;
 		}
 		if ($changed) $this->cache->delete('product');
-		return compact('changed','skipped');
+		return compact('changed','skipped','diff') + ['author'=>(int)$this->user->getId(),'time'=>gmdate('c')];
 	}
 
 	public function choices(): array {

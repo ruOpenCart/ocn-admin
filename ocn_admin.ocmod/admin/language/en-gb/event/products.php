@@ -10,3 +10,6 @@ $_['store'] = 'Store';
 $_['all_stores'] = 'All stores';
 $_['sku'] = 'No SKU';
 $_['duplicate_sku'] = 'Duplicate SKU';
+$_['price'] = 'No positive price';
+$_['translation'] = 'Translation missing';
+$_['conflict'] = 'Conflicting SEO URL';

@@ -1,5 +1,6 @@
 $ErrorActionPreference = 'Stop'
-$project = 'bulk5-' + [guid]::NewGuid().ToString('N').Substring(0, 8)
+$project = $env:OCN_PROJECT
+if ($env:OCN_COMPONENT -ne 'admin' -or !$project) { throw 'Run via php docker/ports.php admin temp vanilla -- pwsh -File ocn/admin/tests/bulk.ps1' }
 $env:BULK_DB_PASS = [guid]::NewGuid().ToString('N')
 $env:BULK_ROOT_PASS = [guid]::NewGuid().ToString('N')
 $compose = @('compose','-f',"$PSScriptRoot/bulk.yml",'-p',$project)

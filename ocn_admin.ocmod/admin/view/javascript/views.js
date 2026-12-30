@@ -16,7 +16,8 @@
     let busy = false;
 
     function refresh() {
-        button('apply').disabled = button('delete').disabled = busy || !select.value;
+        button('apply').disabled = busy || !select.value;
+        button('delete').disabled = busy || !select.value || select.selectedOptions[0]?.hasAttribute('data-read-only');
         button('save').disabled = busy;
         const order = columns();
         for (const item of order) {
@@ -99,6 +100,7 @@
                 return name.focus();
             }
             body.set('name', name.value.trim());
+            if (root.querySelector('#ocn-role')?.checked) body.set('role', '1');
             for (const [key, value] of url.searchParams) {
                 if (key === 'filter_store_id') continue;
                 if (key.startsWith('filter_') || key === 'sort' || key === 'order') {

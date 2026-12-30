@@ -1,6 +1,6 @@
 (() => {
     'use strict';
-    const {kind, modify, url, labels: t} = JSON.parse(document.currentScript.dataset.ocnWork);
+    const {kind, modify, manage, user, shops, activity, url, labels: t} = JSON.parse(document.currentScript.dataset.ocnWork);
     const token = new URL(location.href).searchParams.get('user_token');
     const parent = document.getElementById(kind);
     const orderId = Number(new URLSearchParams(location.search).get('order_id'));
@@ -125,12 +125,21 @@
         const show = (title, ids = []) => title + ' ' + (ids.length ? ids.join(', ') : '—');
         tell([show(t.changed, result.changed), show(t.skipped, result.skipped), show(t.failed, result.failed)].join(' · '));
         controls.replaceChildren(button(t.refresh, refresh));
+        const report = [];
+        for (const key of ['changed','skipped','failed']) for (const id of result[key] || []) {
+            const diff = (result.diff?.[id] || []).map(([name,a,b]) => name + ' · ' + a + ' → ' + b).join(', ');
+            report.push([id,t[key],diff]);
+        }
+        body.replaceChildren();
+        if (result.author) body.append(element('p', '#' + result.author + ' · ' + result.time + ' · ' + t.changed + ' ' + result.changed.length));
+        table(body, [t.id,t.status,t.before + ' → ' + t.after], report);
+        if (result.retry?.length) controls.append(button(t.retry, ordersPreview(result.retry, result.target)));
     }
     function confirmPlan(result, headings, rows) {
         body.replaceChildren();
         controls.replaceChildren();
-        if (!result.ticket) return tell(t.no_changes);
         table(body, headings, rows);
+        if (!result.ticket) return tell(t.no_changes);
         const label = element('label', t.ack, 'd-block my-2');
         const check = element('input', '', 'form-check-input me-2');
         check.type = 'checkbox';
@@ -232,14 +241,19 @@
         });
     }
 
-    function ordersPreview() {
+    function ordersPreview(retry = null, target = 0) {
         return start(t.bulk_order, async () => {
-            const ids = selected();
-            if (!ids.length || ids.length > 25) return tell(t.select_order);
+            const ids = retry || selected();
+            const selection = input(body,t.order_ids,ids.join(','));
+            selection.readOnly = Boolean(retry);
             const data = await call('statuses');
-            const field = input(body, t.status, '', [['',t.choose], ...Object.entries(data.statuses)]);
+            const field = input(body, t.status, String(target || ''), [['',t.choose], ...Object.entries(data.statuses)]);
+            field.disabled = Boolean(retry);
             controls.append(button(t.preview, run(async () => {
-                const result = await call('preview', {ids, status:Number(field.value)});
+                if (retry && Number(field.value) !== target) return tell(t.error_invalid);
+                const frozen = selection.value.split(',').map(value => Number(value.trim()));
+                if (frozen.length > 100 || frozen.some(id => !Number.isSafeInteger(id) || id < 1)) return tell(t.select_order);
+                const result = await call('preview', {ids:frozen, status:Number(field.value)});
                 confirmPlan(result, [t.id,t.store,t.before,t.after], result.rows);
             })));
         });
@@ -280,9 +294,35 @@
             }), 'btn btn-primary');
             move.id = 'ocn-tree-move';
             move.disabled = true;
-            parent.onchange = () => { ack.checked = false; move.disabled = true; };
-            ack.onchange = () => { move.disabled = !ack.checked || Number(parent.value) === row.parent_id; };
-            controls.append(move);
+            const details = element('div');
+            editor.append(details);
+            ack.disabled = true;
+            parent.onchange = () => {
+                ack.checked = false;
+                ack.disabled = move.disabled = true;
+                details.replaceChildren();
+            };
+            ack.onchange = () => { move.disabled = !ack.checked || ack.disabled; };
+            controls.append(button(t.preview, run(async () => {
+                parent.onchange();
+                const target = Number(parent.value);
+                const plan = await call('impact',{id:row.id,revision,parent_id:target});
+                if (target !== Number(parent.value)) return;
+                details.append(element('p',t.products + ' · ' + plan.total));
+                table(details,[t.id,t.before,t.after],Object.entries(plan.paths).map(([id,pair]) => [id,...pair]));
+                table(details,[t.id,t.stores],plan.stores.map(s => [s.category_id,s.store_id]));
+                if (plan.missing.length) table(details,[t.id,t.missing_translation],plan.missing.map(s => [s.category_id,s.code]));
+                if (plan.urls.length) table(details,[t.store,t.language_id,t.before,t.after],plan.urls);
+                details.append(button(t.export, () => {
+                    const link = element('a');
+                    link.href = URL.createObjectURL(new Blob([JSON.stringify(plan,null,2)],{type:'application/json'}));
+                    link.download = 'categories-' + row.id + '.json';
+                    link.click();
+                    setTimeout(() => URL.revokeObjectURL(link.href),1000);
+                }));
+                ack.disabled = plan.conflict;
+                if (plan.conflict) tell(t.error_seo_conflict);
+            })),move);
             parent.focus();
         }
         const parents = new Set(rows.map(row => row.parent_id));
@@ -335,6 +375,13 @@
                 table(printable, productHeadings, productRows(data.products));
                 body.append(printable);
                 controls.append(button(t.print, () => print(printable)));
+                if (activity) {
+                    const link = element('a','OCN Activity','btn btn-sm btn-outline-secondary');
+                    link.href = activity + '&entity_id=' + id;
+                    link.target = '_blank';
+                    link.rel = 'noopener noreferrer';
+                    controls.append(link);
+                }
                 const list = element('details', '', 'mb-2');
                 list.append(element('summary', t.history));
                 for (const log of data.history) {
@@ -367,7 +414,7 @@
                     ['low','normal','high','urgent'].map(value => [value, t['priority_' + value]]));
                 priority.id = 'ocn-order-priority';
                 controls.append(button(t.save, run(async () => fill(await call('metadata', {
-                    id, manager:Number(manager.value), tags:tags.value, priority:priority.value
+                    id, revision:data.revision, manager:Number(manager.value), tags:tags.value, priority:priority.value
                 })))));
             }
             fill(await call('record', {id}));
@@ -383,7 +430,68 @@
         open.id = 'ocn-category-tree';
         bar.append(open);
     }
-    if (modify && kind === 'product') bar.append(button(t.bulk_product, productPreview()));
+    if (modify && kind === 'product') bar.append(button(t.bulk_product, productPreview()), button(t.audit,start(t.audit,async () => {
+        const {rows} = await call('audit');
+        const log = table(body,[t.id,t.author,'UTC',t.operation,t.changed,t.undo],
+            rows.map(row => [row.batch_id,row.user_id,row.created,t[row.operation] || row.operation,row.total,'']));
+        rows.forEach((row,index) => {
+            if (Number(row.can_restore)) log.tBodies[0].rows[index].cells[5].append(button(t.undo,run(async () => {
+                if (!confirm(t.risk + '\n' + t.ack + '\n' + t.undo + ' #' + row.batch_id)) return;
+                const result = await call('undo',{id:Number(row.batch_id),ack:true});
+                body.replaceChildren();
+                statusMessage(result);
+            })));
+        });
+    })));
+    if (kind === 'order') {
+        const store = input(bar,t.store,new URLSearchParams(location.search).get('filter_store_id') || '0',Object.entries(shops));
+        const shop = () => Number(store.value);
+        store.onchange = () => {
+            const url = new URL(location.href);
+            url.searchParams.set('filter_store_id',store.value);
+            url.searchParams.delete('page');
+            location.assign(url);
+        };
+        const pref = () => 'ocn.alerts.' + location.pathname + '.' + user + '.' + shop();
+        const inbox = (view, page = 1) => start(t[view], async () => {
+            const store = shop();
+            const data = await call('inbox', {store, view, page});
+            body.append(element('p', t.store + ' #' + store + ' · ' + t.status + ' #' + data.status));
+            const hours = input(body, t.deadline, data.hours);
+            hours.type = 'number';
+            hours.min = 1;
+            hours.max = 720;
+            hours.required = true;
+            hours.disabled = !manage || !modify;
+            if (!hours.disabled) body.append(button(t.save, run(async () => {
+                if (!hours.reportValidity()) return;
+                await call('deadline', {store,view,hours:Number(hours.value)});
+                refresh();
+            })));
+            const opt = element('label', t.alerts, 'd-block my-2');
+            const check = element('input', '', 'form-check-input me-2');
+            check.type = 'checkbox';
+            try { check.checked = localStorage.getItem(pref()) === '1'; }
+            catch { check.disabled = true; }
+            check.onchange = () => localStorage.setItem(pref(), check.checked ? '1' : '0');
+            opt.prepend(check);
+            body.append(opt);
+            const grid = table(body, [t.id,t.due,t.quick_order], data.rows.map(row => [row.order_id,row.due,'']));
+            data.rows.forEach((row,i) => grid.tBodies[0].rows[i].cells[2].append(button(t.quick_order,orderRecord(Number(row.order_id)))));
+            if (page > 1) controls.append(button('← ' + (page-1), inbox(view,page-1)));
+            if (data.more) controls.append(button((page+1) + ' →', inbox(view,page+1)));
+        });
+        for (const key of ['mine','free','urgent','late','alerts']) bar.append(button(t[key],inbox(key)));
+        try {
+            if (localStorage.getItem(pref()) === '1') call('inbox',{store:shop(), view:'alerts'}).then(data => {
+                if (data.rows.length) {
+                    const alert = button(t.alerts + ' · ' + data.rows.length + (data.more ? '+' : ''),inbox('alerts'),'btn btn-warning');
+                    alert.setAttribute('role','status');
+                    bar.prepend(alert);
+                }
+            }).catch(() => {});
+        } catch {}
+    }
     if (modify && kind === 'order') bar.append(button(t.bulk_order, ordersPreview()));
     if (!bar.children.length) bar.remove();
     if (kind !== 'order' && !modify) return;

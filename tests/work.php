@@ -131,6 +131,9 @@ $r->set('db', $fixture = new class {
 		if (str_contains($sql, 'information_schema')) return (object)['num_rows'=>3];
 		if (str_contains($sql, 'FROM test_seo_url WHERE store_id=')) return (object)['num_rows'=>(int)$this->collision];
 		if (str_contains($sql, 'FROM test_seo_url')) return (object)['rows'=>$this->urls];
+		if (str_contains($sql, 'COUNT(DISTINCT product_id)')) return (object)['row'=>['total'=>4]];
+		if (str_contains($sql, 'FROM test_category_to_store')) return (object)['rows'=>[['category_id'=>2,'store_id'=>0]]];
+		if (str_contains($sql, 'JOIN test_language')) return (object)['rows'=>[['category_id'=>3,'code'=>'en-gb']]];
 		if (str_contains($sql, 'FROM test_category c')) return (object)['rows'=>$this->rows];
 		if (str_contains($sql, 'FROM `test_order`')) return (object)['row'=>['order_id'=>1]];
 		return (object)['rows'=>[]];
@@ -157,7 +160,11 @@ foreach ([[0,1,'4','new'], [0,1,'1_2','old/middle'], [0,1,'1_2_3','old/middle/en
 	[0,2,'4','neu'], [0,2,'1_2','alt/mitte'], [1,1,'1_2','flat'], [1,1,'1_2_3','child']] as $index => $url) {
 	$fixture->urls[] = ['seo_url_id'=>$index+1] + array_combine(['store_id','language_id','value','keyword'], $url);
 }
+$preview = $catalog->impact(2,4,$snapshot['revision']);
+check($preview['total'] === 4 && count($preview['urls']) === 5 && $preview['paths'][3] === ['1_2_3','4_2_3']
+	&& $preview['stores'][0]['store_id'] === 0 && $preview['missing'][0]['code'] === 'en-gb', 'Move impact including SEO translations and stores');
 $fixture->collision = true;
+check($catalog->impact(2,4,$snapshot['revision'])['conflict'], 'Preview flags collision');
 $c->action();
 check(json_decode($response->getOutput(), true) === ['error'=>$en['error_seo_conflict']] && end($fixture->queries) === 'ROLLBACK', 'SEO collision aborts move');
 $fixture->collision = false;
