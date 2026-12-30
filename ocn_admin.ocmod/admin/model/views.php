@@ -12,7 +12,7 @@ final class Views extends \Opencart\System\Engine\Model {
 		'order' => ['o.order_id', 'o.store_name', 'customer', 'order_status', 'o.total', 'o.date_added', 'o.date_modified']
 	];
 	private const FIELDS = [
-		'product' => ['name', 'model', 'category_id', 'manufacturer_id', 'price_from', 'price_to', 'quantity_from', 'quantity_to', 'status', 'no_image', 'no_description', 'no_seo'],
+		'product' => ['name', 'model', 'category_id', 'manufacturer_id', 'price_from', 'price_to', 'quantity_from', 'quantity_to', 'status', 'no_image', 'no_description', 'no_seo', 'no_sku', 'no_duplicate_sku'],
 		'order' => ['order_id', 'customer_id', 'customer', 'order_status_id', 'order_status', 'total', 'date_from', 'date_to', 'date_modified_from', 'date_modified_to', 'telephone', 'email', 'payment_method', 'shipping_method', 'source', 'period']
 	];
 
@@ -54,6 +54,16 @@ final class Views extends \Opencart\System\Engine\Model {
 		return $output;
 	}
 
+	private function widths(string $type, array $widths): array {
+		$result = [];
+		foreach ($widths as $key => $value) {
+			$this->check(in_array($key, self::COLUMNS[$type], true) && is_string($value)
+				&& ($value === '' || preg_match('/^[0-9]{2,3}$/D', $value) && (int)$value >= 48 && (int)$value <= 800));
+			if ($value !== '') $result[$key] = (int)$value;
+		}
+		return $result;
+	}
+
 	private function filters(string $type, array $filters): array {
 		$clean = [];
 		foreach ($filters as $key => $value) {
@@ -70,7 +80,7 @@ final class Views extends \Opencart\System\Engine\Model {
 				'filter_source' => in_array($value, ['quick','regular'], true),
 				'filter_order_status' => preg_match('/^\d+(,\d+)*$/D', $value),
 				'filter_order_id', 'filter_order_status_id', 'filter_customer_id', 'filter_category_id', 'filter_manufacturer_id' => preg_match('/^\d{1,10}$/D', $value),
-				'filter_no_seo','filter_no_image','filter_no_description','filter_status' => in_array($value,['0','1'], true),
+				'filter_no_sku','filter_no_duplicate_sku','filter_no_seo','filter_no_image','filter_no_description','filter_status' => in_array($value,['0','1'], true),
 				'filter_date_from','filter_date_to','filter_date_modified_from','filter_date_modified_to' => preg_match('/^(\d{4})-(\d{2})-(\d{2})$/D', $value, $parts)
 					&& checkdate((int)$parts[2], (int)$parts[3], (int)$parts[1]),
 				'filter_quantity_from','filter_quantity_to' => preg_match('/^-?\d+$/D',$value),
@@ -85,16 +95,18 @@ final class Views extends \Opencart\System\Engine\Model {
 	public function page(string $type, string $store, int $active = 0): array {
 		$scope = $this->scope($type, $store);
 		$columns = array_fill_keys(self::COLUMNS[$type], '1');
-		$items = [];
+		$items = $widths = [];
 		$current = 0;
 		if ($this->ready()) {
 			$items = $this->db->query('SELECT view_id, name FROM ' . self::TABLE . " WHERE $scope ORDER BY name,view_id")->rows;
 			if ($active > 0 && in_array($active, array_map('intval', array_column($items, 'view_id')), true)) {
-				$columns = $this->read($type, $store, $active)['columns'];
+				$view = $this->read($type, $store, $active);
+				$columns = $view['columns'];
+				$widths = $view['widths'];
 				$current = $active;
 			}
 		}
-		return compact('columns', 'items', 'current');
+		return compact('columns', 'widths', 'items', 'current');
 	}
 
 	public function read(string $type, string $store, int $id): array {
@@ -103,13 +115,17 @@ final class Views extends \Opencart\System\Engine\Model {
 		$row = $this->db->query('SELECT payload FROM ' . self::TABLE . " WHERE $scope AND view_id=$id")->row;
 		if (!$row) throw new \DomainException('missing');
 		$view = json_decode($row['payload'], true, 6, JSON_THROW_ON_ERROR);
-		return ['filters' => $this->filters($type, $view['filters']), 'columns' => $this->columns($type, $view['columns'])];
+		return [
+			'filters' => $this->filters($type, $view['filters']),
+			'columns' => $this->columns($type, $view['columns']),
+			'widths' => $this->widths($type, array_map('strval', $view['widths'] ?? []))
+		];
 	}
 
-	public function save(string $type, string $store, string $name, array $filters, array $columns): int {
+	public function save(string $type, string $store, string $name, array $filters, array $columns, array $widths = []): int {
 		$scope = $this->scope($type, $store);
 		$this->check($name !== '' && mb_strlen($name) <= 60 && !preg_match('/[\x00-\x1f\x7f]/', $name));
-		$view = ['filters' => $this->filters($type, $filters), 'columns' => $this->columns($type, $columns)];
+		$view = ['filters' => $this->filters($type, $filters), 'columns' => $this->columns($type, $columns), 'widths' => $this->widths($type, $widths)];
 		$data = $this->db->escape(json_encode($view, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE));
 		$table = self::TABLE;
 		if (!$this->ready()) {

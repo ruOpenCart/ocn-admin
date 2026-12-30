@@ -20,6 +20,7 @@
         {% for key, enabled in columns %}
           <div class="list-group-item d-flex align-items-center gap-2 py-1" data-column-key="{{ key }}">
             <label class="flex-grow-1 text-break"><input class="form-check-input me-1" type="checkbox"{% if enabled %} checked{% endif %}{% if key == required %} disabled{% endif %}/> {{ labels[key] }}</label>
+            <input class="form-control form-control-sm" style="max-width:6rem" type="number" min="48" max="800" step="1" placeholder="{{ view_width }}" aria-label="{{ view_width }} · {{ labels[key] }}" data-column-width value="{{ widths[key] ?? '' }}"/>
             <button class="btn btn-sm btn-outline-secondary text-body-emphasis" type="button" data-move="up" aria-label="{{ view_up }} · {{ labels[key] }}"><i class="fa-solid fa-arrow-up"></i></button>
             <button class="btn btn-sm btn-outline-secondary text-body-emphasis" type="button" data-move="down" aria-label="{{ view_down }} · {{ labels[key] }}"><i class="fa-solid fa-arrow-down"></i></button>
           </div>

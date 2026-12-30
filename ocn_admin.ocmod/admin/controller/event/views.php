@@ -52,7 +52,7 @@ final class Views extends \Opencart\System\Engine\Controller {
 			case 'save':
 				if (!is_array($post['filters'] ?? []) || !is_array($post['columns'] ?? null)) throw new \InvalidArgumentException('invalid');
 				$filters = array_map([$this, 'decode'], $post['filters'] ?? []);
-				$id = $model->save($type, $store, trim($this->decode($post['name'] ?? '')), $filters, $post['columns']);
+				$id = $model->save($type, $store, trim($this->decode($post['name'] ?? '')), $filters, $post['columns'], $post['widths'] ?? []);
 				break;
 			case 'apply':
 				break;

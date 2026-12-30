@@ -44,6 +44,14 @@
                 if (!cell) continue;
                 if (item.querySelector('input').checked) cell.style.removeProperty('display');
                 else cell.style.setProperty('display', 'none', 'important');
+                const width = item.querySelector('[data-column-width]');
+                if (width.value && width.validity.valid) {
+                    cell.style.width = width.value + 'px';
+                    cell.style.minWidth = width.value + 'px';
+                } else {
+                    cell.style.removeProperty('width');
+                    cell.style.removeProperty('min-width');
+                }
                 if (first.nextElementSibling !== cell) row.insertBefore(cell, first.nextElementSibling);
                 first = cell;
             }
@@ -98,6 +106,9 @@
                 }
             }
             for (const item of columns()) {
+                const width = item.querySelector('[data-column-width]');
+                if (!width.reportValidity()) return;
+                body.set('widths[' + item.dataset.columnKey + ']', width.value);
                 body.set('columns[' + item.dataset.columnKey + ']', item.querySelector('input').checked ? '1' : '0');
             }
         }
@@ -135,6 +146,7 @@
     }
 
     root.addEventListener('change', refresh);
+    root.addEventListener('input', event => { if (event.target.matches('[data-column-width]')) refresh(); });
     root.addEventListener('click', event => {
         const target = event.target.closest('button');
         if (!target) return;

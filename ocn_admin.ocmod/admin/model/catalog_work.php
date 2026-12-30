@@ -1,0 +1,272 @@
+<?php
+namespace Opencart\Admin\Model\Extension\OcnAdmin;
+
+final class CatalogWork extends \Opencart\System\Engine\Model {
+	private const FIELDS = ['price', 'quantity', 'sku', 'status'];
+	private const COPY = [
+		'images' => ['product_image'=>'getImages'],
+		'links' => ['product_category'=>'getCategories', 'product_filter'=>'getFilters', 'product_related'=>'getRelated'],
+		'attributes' => ['product_attribute'=>'getAttributes'],
+		'options' => ['product_option'=>'getOptions'],
+		'discounts' => ['product_discount'=>'getDiscounts'],
+		'extras' => ['product_subscription'=>'getSubscriptions', 'product_download'=>'getDownloads', 'product_reward'=>'getRewards', 'product_layout'=>'getLayouts']
+	];
+
+	public static function ids(mixed $values, int $max = 100): array {
+		if (!is_array($values) || !array_is_list($values) || !$values || count($values) > $max) {
+			throw new \InvalidArgumentException('invalid');
+		}
+		foreach ($values as $id) {
+			if (!is_int($id) || $id < 1 || $id > 2147483647) throw new \InvalidArgumentException('invalid');
+		}
+		$ids = array_values(array_unique($values));
+		sort($ids, SORT_NUMERIC);
+		return $ids;
+	}
+
+	private function quote(string $value): string {
+		return "'" . $this->db->escape($value) . "'";
+	}
+
+	public function product(int $id, bool $lock = false): array {
+		$p = DB_PREFIX;
+		$end = $lock ? ' FOR UPDATE' : '';
+		$row = $this->db->query("SELECT price, quantity, status FROM {$p}product WHERE product_id=$id$end")->row;
+		if (!$row) throw new \DomainException('missing');
+		$codes = $this->db->query("SELECT value FROM {$p}product_code WHERE product_id=$id AND code='SKU' ORDER BY product_code_id$end")->rows;
+		if (count($codes) > 1) throw new \DomainException('multiple_sku');
+		$row['sku'] = html_entity_decode((string)($codes[0]['value'] ?? ''), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+		return array_map('strval', $row);
+	}
+
+	public function inline(int $id, array $before, array $after): array {
+		$p = DB_PREFIX;
+		$set = [];
+		foreach (self::FIELDS as $key) {
+			$old = $before[$key] ?? null;
+			$new = $after[$key] ?? null;
+			if (!is_string($old) || !is_string($new) || strlen($old) > 256 || !self::valid($key, $new)) {
+				throw new \InvalidArgumentException('invalid');
+			}
+			if ($key !== 'sku' && $old !== $new) $set[] = "$key=" . $this->quote($new);
+		}
+		$tables = $this->db->query("SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE()
+			AND TABLE_NAME IN ('{$p}product','{$p}product_code') AND ENGINE='InnoDB'")->num_rows;
+		if ($tables !== 2) throw new \DomainException('engine');
+		$this->db->query('START TRANSACTION');
+		try {
+			$current = $this->product($id, true);
+			foreach (self::FIELDS as $key) {
+				if ($current[$key] !== $before[$key]) throw new \DomainException('conflict');
+			}
+			if ($before['sku'] !== $after['sku']) {
+				$this->db->query("DELETE FROM {$p}product_code WHERE product_id=$id AND code='SKU'");
+				if (trim($after['sku']) !== '') {
+					$this->load->model('catalog/product');
+					$this->model_catalog_product->addCode($id, ['code'=>'SKU','value'=>htmlspecialchars(trim($after['sku']), ENT_COMPAT | ENT_SUBSTITUTE, 'UTF-8')]);
+				}
+			}
+			if ($set || $before['sku'] !== $after['sku']) {
+				$set[] = 'date_modified=NOW()';
+				$this->db->query("UPDATE {$p}product SET " . implode(',', $set) . " WHERE product_id=$id");
+			}
+			$current = $this->product($id, true);
+			$this->db->query('COMMIT');
+		} catch (\Throwable $e) {
+			$this->db->query('ROLLBACK');
+			throw $e;
+		}
+		$this->cache->delete('product');
+		return $current;
+	}
+
+	public static function valid(string $key, string $value): bool {
+		return match ($key) {
+			'price' => (bool)preg_match('/^\d{1,11}(?:\.\d{1,4})?$/D', $value),
+			'quantity', 'sort_order' => (bool)preg_match('/^-?\d{1,10}$/D', $value) && (int)$value >= -2147483648 && (int)$value <= 2147483647,
+			'sku' => mb_check_encoding($value, 'UTF-8') && mb_strlen($value) <= 64 && mb_strlen(htmlspecialchars($value, ENT_COMPAT | ENT_SUBSTITUTE, 'UTF-8')) <= 255 && !preg_match('/[\x00-\x1f\x7f]/', $value),
+			'status' => in_array($value, ['0','1'], true),
+			default => false
+		};
+	}
+
+	public function category(int $id, ?string $before = null, ?string $after = null): array {
+		$p = DB_PREFIX;
+		if ($before !== null && $after !== null && $before !== $after) {
+			if (!self::valid('sort_order', $before) || !self::valid('sort_order', $after)) throw new \InvalidArgumentException('invalid');
+			$this->db->query("UPDATE {$p}category SET sort_order=" . (int)$after . ", date_modified=NOW() WHERE category_id=$id AND sort_order=" . (int)$before);
+			if (!$this->db->countAffected()) throw new \DomainException('conflict');
+			$this->cache->delete('category');
+		}
+		$row = $this->db->query("SELECT sort_order FROM {$p}category WHERE category_id=$id")->row;
+		if (!$row) throw new \DomainException('missing');
+		return array_map('strval', $row);
+	}
+
+	public function duplicate(int $id, array $groups): int {
+		if (!array_is_list($groups) || array_diff($groups, array_keys(self::COPY))) throw new \InvalidArgumentException('invalid');
+		$this->load->model('catalog/product');
+		$model = $this->model_catalog_product;
+		$data = $model->getProduct($id);
+		if (!$data) throw new \DomainException('missing');
+		if ((int)$data['master_id'] !== 0) throw new \DomainException('variant');
+		unset($data['product_code']);
+		$data['status'] = '0';
+		$data['quantity'] = 0;
+		$data['rating'] = '0';
+		$data['image'] = in_array('images', $groups, true) ? $data['image'] : '';
+		$data['product_description'] = $model->getDescriptions($id);
+		$data['product_store'] = $model->getStores($id);
+		foreach ($groups as $group) {
+			foreach (self::COPY[$group] as $field => $getter) $data[$field] = $model->$getter($id);
+		}
+		foreach ($data['product_option'] ?? [] as $i => $option) {
+			$data['product_option'][$i]['product_option_id'] = 0;
+			foreach ($option['product_option_value'] ?? [] as $j => $value) {
+				$data['product_option'][$i]['product_option_value'][$j]['product_option_value_id'] = 0;
+			}
+		}
+		return $model->addProduct($data);
+	}
+
+	public function revision(string $kind, int $id, bool $lock = false): string {
+		$tables = match ($kind) {
+			'product' => ['product', 'product_description', 'product_attribute', 'product_code', 'product_discount', 'product_to_download',
+				'product_filter', 'product_image', 'product_option', 'product_option_value', 'product_related', 'product_reward',
+				'product_subscription', 'product_to_category', 'product_to_layout', 'product_to_store'],
+			'category' => ['category', 'category_description', 'category_filter', 'category_path', 'category_to_layout', 'category_to_store']
+		};
+		$p = DB_PREFIX;
+		$state = [];
+		foreach ($tables as $table) {
+			$suffix = $lock ? ' FOR UPDATE' : '';
+			$rows = $this->db->query("SELECT * FROM $p$table WHERE {$kind}_id=$id$suffix")->rows;
+			if ($table === $kind && !$rows) throw new \DomainException('missing');
+			$values = array_map('serialize', $rows);
+			sort($values, SORT_STRING);
+			$state[$table] = $values;
+		}
+		$suffix = $lock ? ' FOR UPDATE' : '';
+		$state['seo'] = $this->db->query("SELECT * FROM {$p}seo_url WHERE `key`='{$kind}_id' AND value='$id' ORDER BY seo_url_id$suffix")->rows;
+		return hash('sha256', serialize($state));
+	}
+
+	public function bulkSpec(array $spec): array {
+		$op = $spec['mode'] ?? '';
+		$value = $spec['value'] ?? null;
+		if (!is_string($value)) throw new \InvalidArgumentException('invalid');
+		if (in_array($op, ['percent','amount'], true)) {
+			if (!preg_match('/^-?\d{1,8}(?:\.\d{1,4})?$/D', $value)) throw new \InvalidArgumentException('invalid');
+			return compact('op','value');
+		}
+		if (!in_array($op, ['category','manufacturer','attribute'], true) || !preg_match('/^(?:0|[1-9]\d{0,8})$/D', $value)) {
+			throw new \InvalidArgumentException('invalid');
+		}
+		$id = (int)$value;
+		$p = DB_PREFIX;
+		if (!($op === 'manufacturer' && !$id) && !$this->db->query("SELECT 1 FROM $p$op WHERE {$op}_id=$id")->num_rows) {
+			throw new \DomainException('missing');
+		}
+		$content = $spec['text'] ?? '';
+		$language = (int)$this->config->get('config_language_id');
+		if (!is_string($content) || mb_strlen($content) > 1000 || ($op === 'attribute' && trim($content) === '')) {
+			throw new \InvalidArgumentException('invalid');
+		}
+		$content = htmlspecialchars(trim($content), ENT_COMPAT | ENT_SUBSTITUTE, 'UTF-8');
+		return compact('op','id','content','language');
+	}
+
+	private function bulkRow(int $id, array $plan, bool $lock = false): array {
+		$p = DB_PREFIX;
+		$op = $plan['op'];
+		$end = $lock ? ' FOR UPDATE' : '';
+		$row = $this->db->query("SELECT price,manufacturer_id,date_modified FROM {$p}product WHERE product_id=$id$end")->row;
+		if (!$row) return [];
+		$before = $after = '';
+		if ($op === 'percent' || $op === 'amount') {
+			$delta = "CAST(" . $this->quote($plan['value']) . " AS DECIMAL(12,4))";
+			$before = (string)$row['price'];
+			$price = "CAST(" . $this->quote($before) . " AS DECIMAL(15,4))";
+			$expr = $op === 'percent' ? "$price * (1 + $delta / 100)" : "$price + $delta";
+			$after = (string)$this->db->query("SELECT ROUND($expr,4) AS price")->row['price'];
+			if (!self::valid('price',$after)) throw new \DomainException('price_range');
+		} elseif ($op === 'manufacturer') {
+			$before = $row['manufacturer_id'];
+			$after = (string)$plan['id'];
+		} elseif ($op === 'category') {
+			$before = (string)$this->db->query("SELECT category_id FROM {$p}product_to_category WHERE product_id=$id AND category_id=" . $plan['id'] . $end)->num_rows;
+			$after = '1';
+		} else {
+			$before = $this->db->query("SELECT text FROM {$p}product_attribute WHERE product_id=$id AND attribute_id=" . $plan['id']
+				. " AND language_id=" . $plan['language'] . $end)->row['text'] ?? null;
+			$after = $plan['content'];
+		}
+		$revision = hash('sha256', serialize([$row, $before]));
+		return compact('id','before','after','revision');
+	}
+
+	public function bulkPreview(array $ids, array $spec): array {
+		$rows = [];
+		foreach ($ids as $id) {
+			$row = $this->bulkRow($id, $spec);
+			if (!$row) throw new \DomainException('missing');
+			if ($row['before'] !== $row['after']) $rows[$id] = $row;
+		}
+		return $rows;
+	}
+
+	public function bulkApply(array $rows, array $spec): array {
+		$changed = $skipped = [];
+		$op = $spec['op'];
+		$p = DB_PREFIX;
+		$tables = ["{$p}product"];
+		if (isset($spec['id'])) {
+			$tables[] = $p . $op;
+			if ($op === 'category') $tables[] = "{$p}product_to_category";
+			if ($op === 'attribute') $tables[] = "{$p}product_attribute";
+		}
+		$list = implode(',', array_map(fn(string $table): string => $this->quote($table), $tables));
+		$count = $this->db->query("SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME IN ($list) AND ENGINE='InnoDB'")->num_rows;
+		if ($count !== count($tables)) throw new \DomainException('engine');
+		$this->load->model('catalog/product');
+		$this->db->query('START TRANSACTION');
+		try {
+			if (isset($spec['id']) && $spec['id'] && !$this->db->query("SELECT 1 FROM $p$op WHERE {$op}_id=" . $spec['id'] . " FOR UPDATE")->num_rows) {
+				throw new \DomainException('missing');
+			}
+			foreach ($rows as $id => $row) {
+				$current = $this->bulkRow($id, $spec, true);
+				if ($current !== $row) {
+					$skipped[] = $id;
+					continue;
+				}
+				$set = 'date_modified=NOW()';
+				if ($op === 'percent' || $op === 'amount') $set .= ',price=' . $this->quote($row['after']);
+				if ($op === 'manufacturer') $set .= ',manufacturer_id=' . $spec['id'];
+				if ($op === 'category') $this->model_catalog_product->addCategory($id, $spec['id']);
+				if ($op === 'attribute') {
+					$this->db->query("DELETE FROM {$p}product_attribute WHERE product_id=$id AND attribute_id=" . $spec['id'] . " AND language_id=" . $spec['language']);
+					$this->model_catalog_product->addAttribute($id, $spec['id'], $spec['language'], ['text'=>$spec['content']]);
+				}
+				$this->db->query("UPDATE {$p}product SET $set WHERE product_id=$id");
+				$changed[] = $id;
+			}
+			$this->db->query('COMMIT');
+		} catch (\Throwable $e) {
+			$this->db->query('ROLLBACK');
+			throw $e;
+		}
+		if ($changed) $this->cache->delete('product');
+		return compact('changed','skipped');
+	}
+
+	public function choices(): array {
+		$p = DB_PREFIX;
+		$lang = (int)$this->config->get('config_language_id');
+		return [
+			'category' => $this->db->query("SELECT category_id AS id,name FROM {$p}category_description WHERE language_id=$lang ORDER BY name LIMIT 250")->rows,
+			'attribute' => $this->db->query("SELECT attribute_id AS id,name FROM {$p}attribute_description WHERE language_id=$lang ORDER BY name LIMIT 250")->rows,
+			'manufacturer' => $this->db->query("SELECT manufacturer_id AS id,name FROM {$p}manufacturer ORDER BY name LIMIT 250")->rows
+		];
+	}
+}

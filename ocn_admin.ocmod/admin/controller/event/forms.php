@@ -17,9 +17,13 @@ class Forms extends \Opencart\System\Engine\Controller {
 		}
 
 		$this->load->language('extension/ocn_admin/event/forms', 'ocn_forms');
-		$options = ['type' => $match[1]];
+		$options = [
+			'type' => $match[1],
+			'revision' => $this->registry->get('ocn_edit_revision')->value ?? '',
+			'user' => (int)$this->user->getId()
+		];
 
-		foreach (['continue', 'close', 'characters', 'errors', 'changed', 'failed'] as $key) {
+		foreach (['continue', 'close', 'characters', 'errors', 'changed', 'failed', 'draft', 'restore', 'discard', 'draft_saved', 'draft_stale', 'draft_error'] as $key) {
 			$options[$key] = $this->language->get('ocn_forms_' . $key);
 		}
 

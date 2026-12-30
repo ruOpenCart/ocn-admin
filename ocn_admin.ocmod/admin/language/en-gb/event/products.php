@@ -8,3 +8,5 @@ $_['error']       = 'Could not refresh the list. Please try again.';
 $_['range']       = 'Check the range limits.';
 $_['store'] = 'Store';
 $_['all_stores'] = 'All stores';
+$_['sku'] = 'No SKU';
+$_['duplicate_sku'] = 'Duplicate SKU';

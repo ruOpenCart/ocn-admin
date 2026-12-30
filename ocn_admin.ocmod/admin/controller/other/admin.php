@@ -15,6 +15,20 @@ class Admin extends \Opencart\System\Engine\Controller {
 		'other_admin_forms' => '1', 'other_admin_links' => '1', 'other_admin_titles' => '1', 'other_admin_counts' => '1'
 	];
 	private const EXTRA_EVENTS = [
+		'workspace' => ['admin/view/common/header/after', 'work.header'],
+		'widgets' => ['admin/view/common/dashboard/before', 'work.dashboard'],
+		'catalog_work' => ['admin/view/catalog/product/after', 'work.listsView'],
+		'category_work' => ['admin/view/catalog/category/after', 'work.listsView'],
+		'orders_work' => ['admin/view/sale/order/after', 'work.listsView'],
+		'order_work' => ['admin/view/sale/order_info/after', 'work.listsView'],
+		'product_revision' => ['admin/controller/catalog/product.form/before', 'work.editorStart'],
+		'category_revision' => ['admin/controller/catalog/category.form/before', 'work.editorStart'],
+		'product_guard' => ['admin/controller/catalog/product.save/before', 'work.guard'],
+		'category_guard' => ['admin/controller/catalog/category.save/before', 'work.guard'],
+		'product_result' => ['admin/controller/catalog/product.save/after', 'work.guardedResult'],
+		'category_result' => ['admin/controller/catalog/category.save/after', 'work.guardedResult'],
+		'order_items_before' => ['admin/controller/sale/order.call/before', 'work.orderStart'],
+		'order_items_after' => ['admin/controller/sale/order.call/after', 'work.orderEnd'],
 		'sidebar' => ['admin/view/common/column_left/before', 'sidebar'],
 		'filemanager' => ['admin/view/common/filemanager/after', 'filemanager'],
 		'toolbar' => ['admin/view/common/header/after', 'toolbar'],
@@ -266,6 +280,10 @@ class Admin extends \Opencart\System\Engine\Controller {
 
 	public function views(): void {
 		$this->load->controller('extension/ocn_admin/event/views.action');
+	}
+
+	public function work(): void {
+		$this->load->controller('extension/ocn_admin/event/work.action');
 	}
 
 	public function bulk(): void {

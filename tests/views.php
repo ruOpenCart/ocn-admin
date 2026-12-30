@@ -62,9 +62,11 @@ $m = new Views($r);
 $cols = $m->page('product', '')['columns'];
 $cols = ['price'=>'1', 'image'=>'0'] + $cols;
 $filters = ['filter_name'=>"A&B's", 'filter_status'=>'0', 'filter_no_seo'=>'1', 'sort'=>'p.quantity', 'order'=>'DESC'];
-$id = $m->save('product', '0', '<Проверка>', $filters, $cols);
-verify($id > 0 && $m->read('product', '0', $id) === ['filters'=>$filters, 'columns'=>$cols], 'product round trip');
+$id = $m->save('product', '0', '<Проверка>', $filters, $cols, ['price'=>'140']);
+verify($id > 0 && $m->read('product', '0', $id) === ['filters'=>$filters, 'columns'=>$cols, 'widths'=>['price'=>140]], 'product round trip');
 verify($m->page('product', '0', $id)['columns'] === $cols, 'columns and order persisted');
+verify($m->page('product', '0', $id)['widths'] === ['price'=>140], 'width persisted');
+denied(fn() => $m->save('product', '0', 'bad width', [], $cols, ['price'=>'801']), 'invalid');
 denied(fn() => $m->save('product', '0', '<Проверка>', [], $cols), 'duplicate');
 foreach (['', '5'] as $shop) {
 	verify($m->page('product', $shop, $id)['current'] === 0, 'scope isolation');

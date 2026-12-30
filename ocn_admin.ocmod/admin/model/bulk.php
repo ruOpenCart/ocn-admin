@@ -49,6 +49,8 @@ class Bulk extends \Opencart\System\Engine\Model {
 					break;
 				case 'filter_no_image':
 				case 'filter_no_description':
+				case 'filter_no_sku':
+				case 'filter_no_duplicate_sku':
 				case 'filter_no_seo':
 					$this->ensure($value === '1');
 					$extra = true;

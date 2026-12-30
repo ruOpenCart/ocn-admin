@@ -10,6 +10,12 @@
     const $ = window.jQuery;
     if (!$ || !window.bootstrap || !record || !save || !back || form.dataset.ocToggle !== 'ajax' || form.classList.contains('ocn-form')) return;
 
+    const revision = document.createElement('input');
+    revision.type = 'hidden';
+    revision.name = 'ocn_revision';
+    revision.value = labels.revision || '';
+    revision.disabled = !revision.value;
+    form.append(revision);
     form.classList.add('ocn-form');
     save.closest('.page-header').classList.add('ocn-form-header');
     save.parentElement.classList.add('ocn-form-actions');
@@ -89,6 +95,7 @@
     function snapshot() {
         const data = new FormData(form);
         data.delete(idName);
+        data.delete(revision.name);
         const html = {};
         for (const field of editors) {
             const editor = window.CKEDITOR?.instances[field.id];
@@ -107,6 +114,80 @@
             });
         }
     }
+
+    const drafts = document.createElement('div');
+    drafts.className = 'd-flex flex-wrap gap-2 mb-3';
+    form.prepend(drafts);
+    const draftKey = () => 'ocn-draft:' + location.pathname + ':' + labels.user + ':' + labels.type + ':' + (record.value || 'new');
+    function draftButton(title, action) {
+        const control = document.createElement('button');
+        control.type = 'button';
+        control.className = 'btn btn-outline-secondary btn-sm';
+        control.textContent = title;
+        control.onclick = action;
+        drafts.append(control);
+        return control;
+    }
+    function editable() {
+        return Array.from(form.elements).filter(field => field.name && !field.disabled && (
+            field.matches('textarea, select, input:not([type])') || field.matches('input[type="text"], input[type="number"], input[type="radio"], input[type="checkbox"]')
+        ));
+    }
+    function fields() {
+        return editable().map(field => ({
+            name: field.name, type: field.type,
+            value: window.CKEDITOR?.instances[field.id]?.getData() ?? field.value,
+            checked: field.checked ?? false
+        }));
+    }
+    function readDraft() {
+        try {
+            const draft = JSON.parse(sessionStorage.getItem(draftKey()));
+            if (draft?.expires > Date.now()) return draft;
+            sessionStorage.removeItem(draftKey());
+        } catch {}
+        return null;
+    }
+    function discardDraft(key = draftKey()) {
+        try { sessionStorage.removeItem(key); } catch {}
+    }
+    const keep = draftButton(labels.draft, () => {
+        try {
+            const all = fields();
+            const value = JSON.stringify({revision:revision.value, expires:Date.now() + 86400000, fields:all});
+            if (value.length > 500000) throw Error();
+            sessionStorage.setItem(draftKey(), value);
+            refreshDraft();
+            warn(labels.draft_saved);
+        } catch { warn(labels.draft_error); }
+    });
+    const restore = draftButton(labels.restore, () => {
+        const draft = readDraft();
+        const current = editable();
+        if (!draft || draft.revision !== revision.value || current.length !== draft.fields?.length
+            || current.some((field, index) => field.name !== draft.fields[index].name || field.type !== draft.fields[index].type)) {
+            return warn(labels.draft_stale);
+        }
+        if (!confirm(labels.restore + '?')) return;
+        current.forEach((field, index) => {
+            const state = draft.fields[index];
+            if (field.type === 'checkbox' || field.type === 'radio') field.checked = state.checked;
+            else {
+                const editor = window.CKEDITOR?.instances[field.id];
+                if (editor?.status === 'ready') editor.setData(state.value);
+                field.value = state.value;
+            }
+            field.dispatchEvent(new Event('input', {bubbles:true}));
+        });
+    });
+    const discard = draftButton(labels.discard, () => {
+        discardDraft();
+        refreshDraft();
+    });
+    function refreshDraft() {
+        restore.hidden = discard.hidden = !readDraft();
+    }
+    refreshDraft();
 
     function changed() {
         const current = snapshot();
@@ -137,7 +218,7 @@
             event.stopPropagation();
             return;
         }
-        submitting = {close: event.originalEvent?.submitter === close, create: !Number(record.value)};
+        submitting = {close: event.originalEvent?.submitter === close, create: !Number(record.value), key:draftKey()};
         setTimeout(() => { submitting = null; }, 0);
     });
 
@@ -145,12 +226,12 @@
         if (!submitting || options.type !== 'POST' || new URL(options.url, document.baseURI).href !== form.action.replaceAll('&amp;', '&')) return;
         pending = {...submitting, xhr, state: snapshot()};
         submitting = null;
-        save.disabled = close.disabled = true;
+        save.disabled = close.disabled = keep.disabled = true;
     }).on('ajaxComplete.ocnForms', (event, xhr) => {
         if (pending?.xhr !== xhr) return;
         const request = pending;
         pending = null;
-        save.disabled = close.disabled = false;
+        save.disabled = close.disabled = keep.disabled = false;
         const json = xhr.responseJSON;
         if (json?.redirect) return;
         if (xhr.status < 200 || xhr.status >= 300 || !json) return warn(labels.failed);
@@ -158,6 +239,12 @@
         if (json.error) return;
         if (!json.success || (request.create && !(Number(json[idName]) > 0))) return warn(labels.failed);
 
+        if (typeof json.ocn_revision === 'string') {
+            revision.value = json.ocn_revision;
+            revision.disabled = false;
+        }
+        discardDraft(request.key);
+        refreshDraft();
         saved = request.state;
         const more = changed();
         if (request.create) {

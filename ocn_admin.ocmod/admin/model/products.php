@@ -69,6 +69,14 @@ class Products extends \Opencart\System\Engine\Model {
 			}
 		}
 
+		if (!empty($data['filter_no_sku'])) {
+			$sql .= " AND NOT EXISTS (SELECT 1 FROM {$p}product_code sku WHERE sku.product_id=p.product_id AND sku.code='SKU' AND TRIM(sku.value)<>'')";
+		}
+		if (!empty($data['filter_no_duplicate_sku'])) {
+			$sql .= " AND EXISTS (SELECT 1 FROM {$p}product_code sku JOIN {$p}product_code dup
+				ON dup.code='SKU' AND dup.value=sku.value AND dup.product_code_id<>sku.product_code_id
+				WHERE sku.product_id=p.product_id AND sku.code='SKU' AND TRIM(sku.value)<>'')";
+		}
 		if (!empty($data['filter_no_image'])) {
 			$sql .= " AND (p.image IS NULL OR TRIM(p.image) IN ('', 'no_image.png'))";
 		}

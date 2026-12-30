@@ -1,0 +1,137 @@
+<?php
+namespace Opencart\Admin\Model\Extension\OcnAdmin;
+
+final class OrderWork extends \Opencart\System\Engine\Model {
+	private const TABLE = DB_PREFIX . 'ocn_admin_order_work';
+
+	private function prepare(): void {
+		$this->db->query("CREATE TABLE IF NOT EXISTS " . self::TABLE . " (
+			entry_id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, order_id INT UNSIGNED NOT NULL,
+			user_id INT UNSIGNED NOT NULL, kind VARCHAR(12) NOT NULL, content MEDIUMTEXT NOT NULL,
+			created DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, KEY order_history (order_id,kind,entry_id)
+		) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+	}
+
+	public function products(int $id): array {
+		$p = DB_PREFIX;
+		$items = $this->db->query("SELECT order_product_id, product_id, name, model, quantity, price, total
+			FROM {$p}order_product WHERE order_id=$id ORDER BY order_product_id")->rows;
+		$options = [];
+		foreach ($this->db->query("SELECT order_product_id,name,value,type FROM {$p}order_option WHERE order_id=$id ORDER BY order_option_id")->rows as $row) {
+			$options[$row['order_product_id']][] = ['name'=>$row['name'], 'value'=>$row['type'] === 'file' ? '' : $row['value']];
+		}
+		foreach ($items as &$item) {
+			$item['options'] = $options[$item['order_product_id']] ?? [];
+			unset($item['order_product_id']);
+		}
+		return $items;
+	}
+
+	public function summary(int $id): array {
+		$p = DB_PREFIX;
+		$language = (int)$this->config->get('config_language_id');
+		$row = $this->db->query("SELECT o.order_id,o.store_name,o.order_status_id,o.date_modified,o.total,o.store_id,
+			o.language_code,o.currency_code,s.name AS status,
+			(SELECT MAX(h.order_history_id) FROM {$p}order_history h WHERE h.order_id=o.order_id) AS history_id
+			FROM `{$p}order` o LEFT JOIN {$p}order_status s ON s.order_status_id=o.order_status_id AND s.language_id=$language
+			WHERE o.order_id=$id")->row;
+		if (!$row) throw new \DomainException('missing');
+		return $row;
+	}
+
+	public function statuses(): array {
+		$this->load->model('localisation/order_status');
+		return array_column($this->model_localisation_order_status->getOrderStatuses(), 'name', 'order_status_id');
+	}
+
+	public function read(int $id): array {
+		$order = $this->summary($id);
+		$this->prepare();
+		$data = ['order'=>$order, 'products'=>$this->products($id), 'notes'=>[], 'history'=>[], 'metadata'=>[]];
+		foreach (['note'=>['notes', 25], 'items'=>['history', 10], 'meta'=>['metadata', 1]] as $kind => [$key, $limit]) {
+			$rows = $this->db->query("SELECT user_id,content,created FROM " . self::TABLE . "
+				WHERE order_id=$id AND kind='$kind' ORDER BY entry_id DESC LIMIT $limit")->rows;
+			foreach ($rows as $row) {
+				$row['content'] = json_decode($row['content'], true, 10, JSON_THROW_ON_ERROR);
+				$data[$key][] = $row;
+			}
+		}
+		$data['metadata'] = $data['metadata'][0]['content'] ?? ['tags'=>'', 'manager'=>0];
+		$data['users'] = array_column($this->db->query("SELECT user_id,username FROM " . DB_PREFIX . "user WHERE status=1 ORDER BY username LIMIT 500")->rows, 'username', 'user_id');
+		return $data;
+	}
+
+	private function append(int $id, string $kind, array $data): void {
+		$content = $this->db->escape(json_encode($data, JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE));
+		$user = (int)$this->user->getId();
+		$this->db->query("INSERT INTO " . self::TABLE . " SET order_id=$id,user_id=$user,kind='$kind',content='$content'");
+	}
+
+	public function note(int $id, string $note): void {
+		$this->summary($id);
+		$this->prepare();
+		if (trim($note) === '' || mb_strlen($note) > 2000) throw new \InvalidArgumentException('invalid');
+		$this->append($id, 'note', ['note'=>$note]);
+	}
+
+	public function metadata(int $id, int $manager, string $tags): void {
+		$this->summary($id);
+		$this->prepare();
+		if (mb_strlen($tags) > 255 || ($manager && !$this->db->query("SELECT user_id FROM " . DB_PREFIX . "user WHERE status=1 AND user_id=$manager")->num_rows)) {
+			throw new \InvalidArgumentException('invalid');
+		}
+		$this->append($id, 'meta', compact('manager', 'tags'));
+	}
+
+	public function recordItems(int $id, array $before): void {
+		$after = $this->products($id);
+		if ($before !== $after) {
+			$this->prepare();
+			$this->append($id, 'items', compact('before','after'));
+		}
+	}
+
+	public function applyStatus(array $rows, int $target): array {
+		if (!isset($this->statuses()[$target]) || !$target) throw new \DomainException('missing');
+		$p = DB_PREFIX;
+		$tables = $this->db->query("SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE()
+			AND TABLE_NAME IN ('{$p}order','{$p}order_history') AND ENGINE='InnoDB'")->num_rows;
+		if ($tables !== 2) throw new \DomainException('engine');
+
+		$this->load->model('setting/store');
+		$changed = $skipped = $failed = [];
+		foreach ($rows as $id => $row) {
+			$store = null;
+			try {
+				$store = $this->model_setting_store->createStoreInstance((int)$row['store_id'], $row['language_code'], $row['currency_code']);
+				$store->session->data['currency'] = $row['currency_code'];
+				$store->request->get['call'] = 'history_add';
+				$store->request->post = ['order_id'=>$id, 'order_status_id'=>$target, 'notify'=>0, 'override'=>0, 'comment'=>''];
+				$this->db->query('START TRANSACTION');
+				$this->db->query("SELECT order_id FROM `{$p}order` WHERE order_id=$id FOR UPDATE");
+				if ($this->summary($id) !== $row) {
+					$this->db->query('ROLLBACK');
+					$skipped[] = $id;
+					continue;
+				}
+				$store->load->controller('api/order');
+				$result = json_decode($store->response->getOutput(), true, 8, JSON_THROW_ON_ERROR);
+				if (empty($result['success'])) throw new \DomainException('invalid');
+				$actual = (int)$this->summary($id)['order_status_id'];
+				$this->db->query('COMMIT');
+				if ($actual === $target) $changed[] = $id;
+				else $failed[] = $id;
+			} catch (\Throwable $e) {
+				$this->db->query('ROLLBACK');
+				$failed[] = $id;
+				$this->log->write('OCN Admin: status change failed for order #' . $id);
+			} finally {
+				if ($store) {
+					if (isset($store->cart)) $store->cart->clear();
+					$store->session->destroy();
+				}
+			}
+		}
+		return compact('changed','skipped','failed');
+	}
+}

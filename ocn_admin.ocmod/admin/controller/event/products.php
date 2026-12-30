@@ -2,7 +2,7 @@
 namespace Opencart\Admin\Controller\Extension\OcnAdmin\Event;
 
 class Products extends \Opencart\System\Engine\Controller {
-	private const MISSING = ['image', 'description', 'seo'];
+	private const MISSING = ['image', 'description', 'seo', 'sku', 'duplicate_sku'];
 
 	private function enabled(): bool {
 		return $this->config->get('other_admin_status') && $this->config->get('other_admin_lists') && $this->user->hasPermission('access', 'catalog/product');
