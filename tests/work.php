@@ -14,6 +14,7 @@ require $core . 'library/response.php';
 $package = dirname(__DIR__) . '/ocn_admin.ocmod/admin/';
 require $package . 'controller/event/work.php';
 require $package . 'model/catalog_work.php';
+require $package . 'model/order_work.php';
 
 function check(bool $result, string $message): void {
 	if (!$result) throw new RuntimeException($message);
@@ -108,4 +109,54 @@ $unused = null;
 $c->guardedResult($route, $args, $unused);
 check(!$r->has('ocn_edit_guard') && end($db->queries) === 'COMMIT'
 	&& json_decode($response->getOutput(), true)['ocn_revision'] === 'doc-3', 'Successful save publishes new revision');
+$tree = [['id'=>1,'parent_id'=>0], ['id'=>2,'parent_id'=>1], ['id'=>3,'parent_id'=>2], ['id'=>4,'parent_id'=>0]];
+check(iterator_to_array(CatalogWork::movedPaths($tree, 2, 4)) === [2=>[4,2],3=>[4,2,3]], 'Descendant paths');
+check(iterator_to_array(CatalogWork::movedPaths($tree, 2, 0)) === [2=>[2],3=>[2,3]], 'Root move');
+foreach ([2=>'cycle', 3=>'cycle', 99=>'missing', 1=>'conflict'] as $parent => $error) {
+	try {
+		iterator_to_array(CatalogWork::movedPaths($tree, 2, $parent));
+		throw new RuntimeException('Invalid parent accepted');
+	} catch (DomainException $e) {
+		check($e->getMessage() === $error, 'Invalid parent reason');
+	}
+}
+$r->set('db', $fixture = new class {
+	public array $queries = [];
+	public array $rows = [];
+	public function escape(string $value): string { return $value; }
+	public function query(string $sql): object {
+		$this->queries[] = $sql;
+		if (str_contains($sql, 'information_schema')) return (object)['num_rows'=>2];
+		if (str_contains($sql, 'FROM test_category c')) return (object)['rows'=>$this->rows];
+		if (str_contains($sql, 'FROM `test_order`')) return (object)['row'=>['order_id'=>1]];
+		return (object)['rows'=>[]];
+	}
+});
+foreach ($tree as $row) $fixture->rows[] = $row + ['name'=>'Test','sort_order'=>0];
+$catalog = new CatalogWork($r);
+$r->set('model_extension_ocn_admin_catalog_work', $catalog);
+$user->write = false;
+$request->post = ['payload'=>'{"op":"tree","kind":"category"}'];
+$c->action();
+$snapshot = json_decode($response->getOutput(), true);
+check(count($snapshot['rows']) === 4, 'Read-only tree');
+$request->post['payload'] = json_encode(['op'=>'move','kind'=>'category','id'=>2,'parent_id'=>4,'ack'=>true,'revision'=>$snapshot['revision']]);
+$c->action();
+check(json_decode($response->getOutput(), true) === ['error'=>$en['error_denied']], 'Read-only move denied');
+$user->write = true;
+$fixture->rows[0]['sort_order'] = 2;
+$c->action();
+check(json_decode($response->getOutput(), true) === ['error'=>$en['error_conflict']] && end($fixture->queries) === 'ROLLBACK', 'Stale move');
+$fixture->rows[0]['sort_order'] = 0;
+$c->action();
+check(json_decode($response->getOutput(), true) === ['success'=>true] && end($fixture->queries) === 'COMMIT', 'Fresh move');
+check(str_contains(implode("\n", $fixture->queries), 'FOR UPDATE') && str_contains(implode("\n", $fixture->queries), '(3,4,0),(3,2,1),(3,3,2)'), 'Locked path replacement');
+$orders = new Opencart\Admin\Model\Extension\OcnAdmin\OrderWork($r);
+check($orders->read(1)['metadata']['priority'] === 'normal', 'Default priority');
+$orders->metadata(1, 0, 'test', 'urgent');
+check(str_contains(end($fixture->queries), '"priority":"urgent"'), 'Stored priority');
+try {
+	$orders->metadata(1, 0, 'test', 'pending');
+	throw new RuntimeException('Invalid priority accepted');
+} catch (InvalidArgumentException $e) {}
 echo "OCN Admin work checks passed\n";

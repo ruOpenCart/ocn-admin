@@ -57,6 +57,7 @@ final class OrderWork extends \Opencart\System\Engine\Model {
 			}
 		}
 		$data['metadata'] = $data['metadata'][0]['content'] ?? ['tags'=>'', 'manager'=>0];
+		$data['metadata'] += ['priority'=>'normal'];
 		$data['users'] = array_column($this->db->query("SELECT user_id,username FROM " . DB_PREFIX . "user WHERE status=1 ORDER BY username LIMIT 500")->rows, 'username', 'user_id');
 		return $data;
 	}
@@ -74,13 +75,19 @@ final class OrderWork extends \Opencart\System\Engine\Model {
 		$this->append($id, 'note', ['note'=>$note]);
 	}
 
-	public function metadata(int $id, int $manager, string $tags): void {
+	public function metadata(int $id, int $manager, string $tags, ?string $priority = null): void {
 		$this->summary($id);
 		$this->prepare();
+		if ($priority === null) {
+			// Older clients only send manager and tags.
+			$last = $this->db->query("SELECT content FROM " . self::TABLE . " WHERE order_id=$id AND kind='meta' ORDER BY entry_id DESC LIMIT 1")->row;
+			$priority = json_decode($last['content'] ?? '{}', true, 10, JSON_THROW_ON_ERROR)['priority'] ?? 'normal';
+		}
+		if (!in_array($priority, ['low','normal','high','urgent'], true)) throw new \InvalidArgumentException('invalid');
 		if (mb_strlen($tags) > 255 || ($manager && !$this->db->query("SELECT user_id FROM " . DB_PREFIX . "user WHERE status=1 AND user_id=$manager")->num_rows)) {
 			throw new \InvalidArgumentException('invalid');
 		}
-		$this->append($id, 'meta', compact('manager', 'tags'));
+		$this->append($id, 'meta', compact('manager', 'tags', 'priority'));
 	}
 
 	public function recordItems(int $id, array $before): void {

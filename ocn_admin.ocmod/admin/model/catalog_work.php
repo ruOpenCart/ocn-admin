@@ -90,6 +90,82 @@ final class CatalogWork extends \Opencart\System\Engine\Model {
 		};
 	}
 
+	public function tree(bool $lock = false): array {
+		$p = DB_PREFIX;
+		$language = (int)$this->config->get('config_language_id');
+		$rows = $this->db->query("SELECT c.category_id AS id,c.parent_id,c.sort_order,c.date_modified,c.status,d.name
+			FROM {$p}category c LEFT JOIN {$p}category_description d ON d.category_id=c.category_id AND d.language_id=$language
+			ORDER BY c.sort_order,d.name,c.category_id" . ($lock ? ' FOR UPDATE' : ''))->rows;
+		$revision = hash('sha256', serialize($rows));
+		foreach ($rows as &$row) {
+			$row = ['id'=>(int)$row['id'], 'parent_id'=>(int)$row['parent_id'], 'sort_order'=>(int)$row['sort_order'],
+				'name'=>html_entity_decode((string)$row['name'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8')];
+		}
+		return compact('revision','rows');
+	}
+
+	// Derive paths from parent links, even if the old closure table is incomplete.
+	public static function movedPaths(array $rows, int $id, int $parent): \Generator {
+		$parents = array_column($rows, 'parent_id', 'id');
+		if (!isset($parents[$id])) throw new \DomainException('missing');
+		if ($parents[$id] === $parent) throw new \DomainException('conflict');
+		$prefix = [];
+		for ($node = $parent; $node; $node = $parents[$node]) {
+			if (!isset($parents[$node])) throw new \DomainException('missing');
+			if ($node === $id || isset($prefix[$node])) throw new \DomainException('cycle');
+			$prefix[$node] = $node;
+		}
+		$children = [];
+		foreach ($parents as $child => $ancestor) $children[$ancestor][] = $child;
+		$pending = [[$id, array_reverse($prefix)]];
+		$seen = [];
+		while ($pending) {
+			[$node, $path] = array_pop($pending);
+			if (isset($seen[$node])) throw new \DomainException('cycle');
+			$seen[$node] = true;
+			$path[] = $node;
+			yield $node => $path;
+			foreach ($children[$node] ?? [] as $child) $pending[] = [$child, $path];
+		}
+	}
+
+	public function moveCategory(int $id, int $parent, string $revision): void {
+		$p = DB_PREFIX;
+		if ($this->db->query("SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE()
+			AND TABLE_NAME IN ('{$p}category','{$p}category_path') AND ENGINE='InnoDB'")->num_rows !== 2) {
+			throw new \DomainException('engine');
+		}
+		$this->db->query('START TRANSACTION');
+		try {
+			// Serialize competing moves before checking both the source and destination.
+			$tree = $this->tree(true);
+			if (!hash_equals($tree['revision'], $revision)) throw new \DomainException('conflict');
+			$ids = $values = [];
+			foreach (self::movedPaths($tree['rows'], $id, $parent) as $node => $path) {
+				$ids[] = $node;
+				foreach ($path as $level => $ancestor) $values[] = "($node,$ancestor,$level)";
+				if (count($values) >= 500) {
+					$this->replacePaths($ids, $values);
+					$ids = $values = [];
+				}
+			}
+			if ($ids) $this->replacePaths($ids, $values);
+			$this->db->query("UPDATE {$p}category SET parent_id=$parent,date_modified=NOW() WHERE category_id=$id");
+			$this->db->query('COMMIT');
+		} catch (\Throwable $e) {
+			$this->db->query('ROLLBACK');
+			throw $e;
+		}
+		$this->cache->delete('category');
+		$this->cache->delete('product');
+	}
+
+	private function replacePaths(array $ids, array $values): void {
+		$table = DB_PREFIX . 'category_path';
+		$this->db->query("DELETE FROM {$table} WHERE category_id IN (" . implode(',', $ids) . ")");
+		$this->db->query("INSERT INTO {$table} (category_id,path_id,`level`) VALUES " . implode(',', $values));
+	}
+
 	public function category(int $id, ?string $before = null, ?string $after = null): array {
 		$p = DB_PREFIX;
 		if ($before !== null && $after !== null && $before !== $after) {

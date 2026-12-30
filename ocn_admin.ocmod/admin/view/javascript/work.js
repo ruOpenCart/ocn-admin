@@ -248,6 +248,83 @@
     const productHeadings = [t.name,t.model,t.quantity,t.price,t.total,t.options];
     const productRows = rows => rows.map(row => [row.name,row.model,row.quantity,row.price,row.total,
         row.options.map(option => option.name + ' = ' + option.value).join(', ')]);
+    async function categoryTree() {
+        const {rows, revision} = await call('tree');
+        const search = input(body, t.tree_search, '');
+        search.type = 'search';
+        search.id = 'ocn-tree-search';
+        const tree = element('div', '', 'my-2 border rounded p-2');
+        tree.style.cssText = 'max-height:38vh;overflow:auto';
+        const editor = element('div');
+        const nodes = new Map();
+        const caption = row => row.name + ' #' + row.id;
+        function select(row) {
+            editor.replaceChildren(element('strong', caption(row)));
+            controls.replaceChildren();
+            const options = [[0, t.tree_root]];
+            const branch = nodes.get(row.id);
+            for (const target of rows) {
+                if (!branch.contains(nodes.get(target.id))) options.push([target.id, caption(target)]);
+            }
+            const parent = input(editor, t.tree_parent, String(row.parent_id), options);
+            parent.id = 'ocn-tree-parent';
+            const label = element('label', t.ack, 'd-block');
+            const ack = element('input', '', 'form-check-input me-2');
+            ack.id = 'ocn-tree-ack';
+            ack.type = 'checkbox';
+            label.prepend(ack);
+            editor.append(element('p', t.tree_risk, 'alert alert-warning py-2'), label);
+            const move = button(t.tree_move, run(async () => {
+                await call('move', {id:row.id, revision, parent_id:Number(parent.value), ack:ack.checked});
+                refresh();
+            }), 'btn btn-primary');
+            move.id = 'ocn-tree-move';
+            move.disabled = true;
+            parent.onchange = () => { ack.checked = false; move.disabled = true; };
+            ack.onchange = () => { move.disabled = !ack.checked || Number(parent.value) === row.parent_id; };
+            controls.append(move);
+            parent.focus();
+        }
+        const parents = new Set(rows.map(row => row.parent_id));
+        for (const row of rows) {
+            const node = element(parents.has(row.id) ? 'details' : 'div', '', row.parent_id ? 'ms-3' : '');
+            const name = element('span', caption(row));
+            const line = parents.has(row.id) ? element('summary') : node;
+            line.append(name);
+            if (modify) {
+                const edit = button(t.tree_move, () => select(row), 'btn btn-sm btn-link');
+                edit.dataset.ocnCategory = row.id;
+                line.append(edit);
+            }
+            if (line !== node) node.append(line);
+            nodes.set(row.id, node);
+        }
+        for (const row of rows) {
+            const node = nodes.get(row.id);
+            const ancestor = row.parent_id ? nodes.get(row.parent_id) : tree;
+            if (!ancestor || node.contains(ancestor)) throw new Error(t.error_cycle);
+            ancestor.append(node);
+        }
+        const empty = element('p', t.tree_empty);
+        empty.hidden = !!rows.length;
+        const expand = open => { for (const node of tree.querySelectorAll('details')) node.open = open; };
+        body.append(button(t.tree_expand, () => expand(true)), ' ', button(t.tree_collapse, () => expand(false)), tree, empty, editor);
+        search.oninput = () => {
+            const query = search.value.trim().toLocaleLowerCase();
+            const visible = new Set();
+            for (const row of rows) {
+                if (!caption(row).toLocaleLowerCase().includes(query)) continue;
+                for (let node = nodes.get(row.id); node !== tree && !visible.has(node); node = node.parentElement) visible.add(node);
+            }
+            for (const node of nodes.values()) {
+                node.hidden = !visible.has(node);
+                if (node.tagName === 'DETAILS') node.open = !!query && !node.hidden;
+            }
+            empty.hidden = !!visible.size;
+        };
+        search.focus();
+    }
+
     function orderRecord(id) {
         return start(t.quick_order + ' #' + id, async () => {
             function fill(data) {
@@ -274,6 +351,7 @@
                 }
                 if (!modify) {
                     body.append(element('p', t.tags + ' · ' + data.metadata.tags),
+                        element('p', t.priority + ' · ' + t['priority_' + data.metadata.priority]),
                         element('p', t.manager + ' · ' + (data.users[data.metadata.manager] ?? (data.metadata.manager || '—'))));
                     return;
                 }
@@ -285,7 +363,12 @@
                 const users = [['0', t.choose], ...Object.entries(data.users)];
                 if (data.metadata.manager && !data.users[data.metadata.manager]) users.push([data.metadata.manager, '#' + data.metadata.manager]);
                 const manager = input(body, t.manager, String(data.metadata.manager), users);
-                controls.append(button(t.save, run(async () => fill(await call('metadata', {id, manager:Number(manager.value), tags:tags.value})))));
+                const priority = input(body, t.priority, data.metadata.priority,
+                    ['low','normal','high','urgent'].map(value => [value, t['priority_' + value]]));
+                priority.id = 'ocn-order-priority';
+                controls.append(button(t.save, run(async () => fill(await call('metadata', {
+                    id, manager:Number(manager.value), tags:tags.value, priority:priority.value
+                })))));
             }
             fill(await call('record', {id}));
         });
@@ -294,6 +377,11 @@
     if (kind === 'order' && orderId > 0 && !parent) {
         bar.append(button(t.quick_order, orderRecord(orderId)));
         return;
+    }
+    if (kind === 'category') {
+        const open = button(t.tree, start(t.tree, categoryTree));
+        open.id = 'ocn-category-tree';
+        bar.append(open);
     }
     if (modify && kind === 'product') bar.append(button(t.bulk_product, productPreview()));
     if (modify && kind === 'order') bar.append(button(t.bulk_order, ordersPreview()));

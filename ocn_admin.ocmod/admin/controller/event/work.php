@@ -91,7 +91,8 @@ final class Work extends \Opencart\System\Engine\Controller {
 			$kind = $data['kind'] ?? '';
 			$op = $data['op'] ?? '';
 			if (!is_string($kind) || !isset(self::TARGET[$kind]) || !$this->lists($kind)) throw new \DomainException('denied');
-			$read = $kind === 'order' && in_array($op, ['record','statuses'], true);
+			$read = ($kind === 'order' && in_array($op, ['record','statuses'], true))
+				|| ($kind === 'category' && $op === 'tree');
 			if (!$read && !$this->active(self::TARGET[$kind], true)) throw new \DomainException('denied');
 			$id = $data['id'] ?? 0;
 			if (!is_int($id) || $id < 0 || $id > 2147483647) throw new \InvalidArgumentException('invalid');
@@ -108,6 +109,14 @@ final class Work extends \Opencart\System\Engine\Controller {
 	private function catalog(string $kind, string $op, int $id, array $data): array {
 		$model = $this->model_extension_ocn_admin_catalog_work;
 		if ($kind === 'category') {
+			if ($op === 'tree') return $model->tree();
+			if ($op === 'move') {
+				$parent = $data['parent_id'] ?? null;
+				if (($data['ack'] ?? false) !== true || !$id || !is_int($parent) || $parent < 0 || $parent > 2147483647
+					|| !is_string($data['revision'] ?? null)) throw new \InvalidArgumentException('invalid');
+				$model->moveCategory($id, $parent, $data['revision']);
+				return ['success'=>true];
+			}
 			return match ($op) {
 				'record' => $model->category($id),
 				'save' => $model->category($id, $data['before'], $data['after']),
@@ -181,7 +190,7 @@ final class Work extends \Opencart\System\Engine\Controller {
 			case 'metadata':
 				$manager = $data['manager'] ?? null;
 				if (!is_int($manager) || $manager < 0) throw new \InvalidArgumentException('invalid');
-				$model->metadata($id, $manager, $data['tags']);
+				$model->metadata($id, $manager, $data['tags'], $data['priority'] ?? null);
 				return $model->read($id);
 			case 'preview':
 				$status = $data['status'] ?? null;
