@@ -83,12 +83,12 @@ class Admin extends \Opencart\System\Engine\Controller {
 
 		$data['breadcrumbs'][] = [
 			'text' => $this->language->get('text_home'),
-			'href' => $this->url->link('common/dashboard', $token)
+			'href' => $this->url->link('common/dashboard', $token, true)
 		];
 
 		$data['breadcrumbs'][] = [
 			'text' => $this->language->get('text_extension'),
-			'href' => $this->url->link('marketplace/extension', $token . '&type=other')
+			'href' => $this->url->link('marketplace/extension', $token . '&type=other', true)
 		];
 
 		$data['breadcrumbs'][] = [
@@ -139,14 +139,18 @@ class Admin extends \Opencart\System\Engine\Controller {
 		$this->document->addStyle('../extension/ocn_admin/admin/view/stylesheet/admin.css?v=' . filemtime($view . 'stylesheet/admin.css'));
 		$this->document->addStyle('../extension/ocn_admin/admin/view/stylesheet/kit/settings-history.css?v=' . filemtime($view . 'stylesheet/kit/settings-history.css'));
 
-		$data['ocn_notice'] = (require DIR_EXTENSION . 'ocn_admin/system/library/kit/notice.php')((string)$this->config->get('config_language_admin'));
+		$data['ocn_notice'] = (require DIR_EXTENSION . 'ocn_admin/system/library/kit/notice.php')(
+			(string)$this->config->get('config_language_admin'), $this->registry, self::ROUTE
+		);
 		$data['header'] = $this->load->controller('common/header');
+		$data['header'] = str_replace('</head>', $this->load->view('extension/ocn_admin/kit/ui_assets') . '</head>', $data['header']);
 		$this->config->set('ocn_admin_collect_menu', true);
 		$data['column_left'] = $this->load->controller('common/column_left');
 		$data['menu_groups'] = $this->config->get('ocn_admin_menu_options') ?: [];
 		$data['menu_mode'] = $settings['other_admin_menu_mode'];
 		$data['menu_grouped'] = $settings['other_admin_menu_grouped'];
 		$data['menu_items'] = explode(',', $settings['other_admin_menu_items']);
+		$data['workspace_enabled'] = (bool)$this->config->get('other_admin_tools');
 		$data['footer'] = $this->load->controller('common/footer');
 
 		$this->response->setOutput($this->load->view('extension/ocn_admin/other/admin', $data));
@@ -292,6 +296,11 @@ class Admin extends \Opencart\System\Engine\Controller {
 
 	public function registerOrders(): void {
 		$this->load->controller('extension/ocn_admin/event/order_batch.preview');
+	}
+
+	public function noticePreference(): void {
+		require_once DIR_EXTENSION . 'ocn_admin/system/library/kit/notice_preference.php';
+		\Opencart\System\Library\Extension\OcnAdmin\Kit\NoticePreference::respond($this->registry, self::ROUTE);
 	}
 
 	public function service(): void {

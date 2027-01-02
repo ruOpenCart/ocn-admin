@@ -1,4 +1,8 @@
 <?php
+$_['workspace_quick'] = 'Favorites and recent pages';
+$_['workspace_visit_dashboard'] = 'Open the dashboard to load the widgets available to you.';
+$_['workspace_saved'] = 'Preference saved';
+$_['workspace_storage_error'] = 'This browser could not save the preference.';
 $_['workspace'] = 'Workspace';
 $_['favorite'] = 'Add this page to favorites';
 $_['unfavorite'] = 'Remove this page from favorites';
@@ -10,6 +14,9 @@ $_['widgets'] = 'Move dashboard widgets';
 $_['up'] = 'Up';
 $_['down'] = 'Down';
 $_['close'] = 'Close';
+$_['unsaved'] = 'Discard unsaved changes?';
+$_['keep_editing'] = 'Keep editing';
+$_['discard'] = 'Discard changes';
 $_['edit'] = 'Quick edit';
 $_['price'] = 'Base price';
 $_['quantity'] = 'Stock';

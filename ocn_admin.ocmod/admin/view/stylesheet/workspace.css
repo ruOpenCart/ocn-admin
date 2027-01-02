@@ -1,0 +1,20 @@
+.ocn-workspace-quick { position: relative; }
+.ocn-workspace-quick > summary { cursor: pointer; list-style: none; }
+.ocn-workspace-quick > summary::-webkit-details-marker { display: none; }
+.ocn-workspace-links {
+  position: absolute;
+  inset-inline-end: 0;
+  z-index: 1031;
+  width: min(20rem, calc(100vw - 1.5rem));
+  max-height: min(70dvh, 32rem);
+  overflow: auto;
+  overflow-wrap: anywhere;
+  padding: .75rem;
+  color: var(--bs-body-color);
+  background: var(--bs-body-bg);
+  border: 1px solid var(--bs-border-color);
+  border-radius: var(--bs-border-radius);
+}
+@media (max-width: 575px) {
+  .ocn-workspace-links { position: fixed; inset-inline: auto .75rem; }
+}

@@ -1,30 +1,33 @@
-{{ header }}{{ column_left }}
-<div id="content">
-  {{ ocn_notice }}
-  <div class="page-header"><div class="container-fluid">
-    <h1>{{ heading_title }}</h1>
-    <ol class="breadcrumb">{% for crumb in breadcrumbs %}<li class="breadcrumb-item"><a href="{{ crumb.href }}">{{ crumb.text }}</a></li>{% endfor %}</ol>
-  </div></div>
-  <div class="container-fluid" id="ocn-admin-editor">
-    <div class="ocn-admin-actions">
+{% set panel %}
+    {% set status_toggle %}
+      <div class="form-check form-switch form-switch-lg ocn-admin-status mb-0">
+        <input type="hidden" name="status" value="0" form="form-admin"/>
+        <input type="checkbox" role="switch" name="status" id="input-status" value="1" form="form-admin" class="form-check-input" aria-describedby="help-status"{% if switches.status %} checked{% endif %}/>
+        <label for="input-status" class="form-check-label fw-semibold">{{ entry_status }}</label>
+        <span id="help-status" class="visually-hidden">{{ help_status }}</span>
+      </div>
+    {% endset %}
+    {% set toolbar %}
       {% if xml_url %}
-        <button type="button" class="btn btn-outline-primary me-auto" data-bs-toggle="modal" data-bs-target="#ocn-xml"><i class="fa-solid fa-code" aria-hidden="true"></i> {{ text_xml }}</button>
+        <button type="button" class="btn btn-outline-primary" data-ocn-open="ocn-xml" aria-haspopup="dialog"><i class="fa-solid fa-code" aria-hidden="true"></i> {{ text_xml }}</button>
       {% endif %}
       <button type="button" class="btn btn-light" data-settings-reset data-confirm="{{ text_settings_reset|escape('html_attr') }}"><i class="fa-solid fa-rotate-left" aria-hidden="true"></i> {{ button_settings_reset }}</button>
       <a class="btn btn-light" href="{{ back }}" data-back><i class="fa-solid fa-arrow-left" aria-hidden="true"></i> {{ button_cancel }}</a>
-      <button type="submit" form="form-admin" class="btn btn-outline-primary"><i class="fa-solid fa-floppy-disk" aria-hidden="true"></i> {{ button_save }}</button>
-      <button type="submit" form="form-admin" class="btn btn-primary" data-close><i class="fa-solid fa-check" aria-hidden="true"></i> {{ button_save_close }}</button>
-    </div>
+    {% endset %}
+    {% include 'extension/ocn_admin/admin/view/template/kit/ui_actions.twig' with {leading: status_toggle, actions: toolbar, form: 'form-admin', save: button_save, save_close: button_save_close} only %}
     <form id="form-admin" class="card" action="{{ save }}" method="post" novalidate data-failure="{{ error_request }}">
       <div class="ocn-admin-tabs" role="tablist" aria-label="{{ text_edit }}">
-        {% for tab in ['general','menu','settings_history','settings_backups','version'] %}
+        {% for tab in ['general','menu','workspace','settings_history','settings_backups','version'] %}
+          {% if tab != 'workspace' or workspace_enabled %}
           <button type="button" id="ocn-admin-tab-{{ tab }}" role="tab" data-tab="{{ tab }}" aria-controls="ocn-admin-{{ tab }}" aria-selected="{{ loop.first ? 'true' : 'false' }}"{% if not loop.first %} tabindex="-1"{% endif %}>{{ _context['tab_' ~ tab] }}</button>
+          {% endif %}
         {% endfor %}
       </div>
       <div role="alert" hidden data-message></div>
       <section id="ocn-admin-general" role="tabpanel" aria-labelledby="ocn-admin-tab-general" tabindex="0">
         <p class="text-muted">{{ text_about }}</p>
         {% for key, enabled in switches %}
+          {% if key != 'status' %}
           <div class="form-check form-switch form-switch-lg mb-1">
             <input type="hidden" name="{{ key }}" value="0"/>
             <input type="checkbox" role="switch" name="{{ key }}" id="input-{{ key }}" value="1" class="form-check-input" aria-describedby="help-{{ key }}"{% if enabled %} checked{% endif %}/>
@@ -37,6 +40,7 @@
               <option value="-">{{ text_hyphen }}</option>
               <option value="_"{% if separator == '_' %} selected{% endif %}>{{ text_underscore }}</option>
             </select>
+          {% endif %}
           {% endif %}
         {% endfor %}
       </section>
@@ -73,27 +77,33 @@
           </div>
         </div>
       </section>
+      {% if workspace_enabled %}
+      <section id="ocn-admin-workspace" role="tabpanel" aria-labelledby="ocn-admin-tab-workspace" tabindex="0" hidden>
+        <p class="text-body-secondary">{{ help_workspace }}</p>
+        <div class="form-check form-switch">
+          <input type="checkbox" role="switch" class="form-check-input" id="ocn-workspace-keys" data-workspace-keys disabled>
+          <label class="form-check-label" for="ocn-workspace-keys">{{ entry_workspace_keys }}</label>
+        </div>
+        <p class="form-text" role="status" data-workspace-status></p>
+        <div class="row g-3" data-workspace-lists></div>
+      </section>
+      {% endif %}
       <section role="tabpanel" id="ocn-admin-settings_history" aria-labelledby="ocn-admin-tab-settings_history" tabindex="0" hidden
                data-settings-history data-url="{{ settings_history_url }}" data-kind="admin" data-id="0" data-labels="{{ history_labels|escape('html_attr') }}"></section>
       <section role="tabpanel" id="ocn-admin-settings_backups" aria-labelledby="ocn-admin-tab-settings_backups" tabindex="0" data-settings-backups hidden></section>
       <section id="ocn-admin-version" role="tabpanel" aria-labelledby="ocn-admin-tab-version" tabindex="0" hidden>{{ version_panel }}</section>
     </form>
-  </div>
+{% endset %}
+{% set dialogs %}
   {% if xml_url %}
-    <div class="modal fade" id="ocn-xml" tabindex="-1" aria-labelledby="ocn-xml-heading" data-url="{{ xml_url }}"
+    {% set xml_body %}
+    <div data-xml-options data-url="{{ xml_url }}"
          data-preview-url="{{ preview_url }}" data-apply-url="{{ apply_url }}" data-rollback-url="{{ rollback_url }}"
          data-rollback-ticket="{{ rollback_ticket|escape('html_attr') }}"
          data-confirm="{{ text_ocmod_confirm|escape('html_attr') }}" data-undo="{{ text_ocmod_undo|escape('html_attr') }}"
          data-loading="{{ text_ocmod_loading }}" data-request="{{ error_ocmod_request }}" data-blocked="{{ text_ocmod_blocked }}"
          data-before="{{ text_ocmod_before }}" data-after="{{ text_ocmod_after }}"
          data-invalid="{{ error_xml }}" data-failure="{{ error_source }}" data-discard="{{ text_discard }}" data-valid="{{ text_valid }}">
-      <div class="modal-dialog modal-xl modal-fullscreen-md-down modal-dialog-scrollable">
-        <div class="modal-content">
-          <div class="modal-header">
-            <h2 class="modal-title fs-5" id="ocn-xml-heading">{{ text_xml }}</h2>
-            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ text_close }}"></button>
-          </div>
-          <div class="modal-body">
             <div data-draft>
               <p class="text-muted">{{ help_xml }}</p>
               <div class="ocn-xml-tools mb-3">
@@ -127,8 +137,9 @@
               </div>
               <div data-diff></div>
             </section>
-          </div>
-          <div class="modal-footer">
+    </div>
+    {% endset %}
+    {% set xml_actions %}
             <span role="status" class="me-auto" aria-live="polite"></span>
             {% if rollback_name and rollback_url %}
               <button type="button" class="btn btn-outline-danger" data-rollback>{{ button_ocmod_rollback }} «<span>{{ rollback_name|escape }}</span>»</button>
@@ -138,12 +149,10 @@
               <button type="button" class="btn btn-light" data-edit hidden>{{ button_ocmod_edit }}</button>
               <button type="button" class="btn btn-primary" data-apply hidden disabled>{{ button_ocmod_apply }}</button>
             {% endif %}
-          </div>
-        </div>
-      </div>
-    </div>
+    {% endset %}
+    {% include 'extension/ocn_admin/admin/view/template/kit/ui_dialog.twig' with {id: 'ocn-xml', title: text_xml, size: 'full', close_label: text_close, body: xml_body, actions: xml_actions} only %}
   {% endif %}
   <script src="../extension/ocn_admin/admin/view/javascript/admin.js?v={{ script_revision }}"></script>
-</div>
-<script src="../extension/ocn_admin/admin/view/javascript/kit/settings-history.js?v={{ settings_history_revision }}" defer></script>
-{{ footer }}
+  <script src="../extension/ocn_admin/admin/view/javascript/kit/settings-history.js?v={{ settings_history_revision }}" defer></script>
+{% endset %}
+{% include 'extension/ocn_admin/admin/view/template/kit/ui_page.twig' with {panel: panel, dialogs: dialogs, content_id: 'ocn-admin-editor', parents: breadcrumbs|slice(0, -1), back: ''} %}

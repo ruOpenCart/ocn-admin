@@ -92,6 +92,8 @@ foreach (array_merge([
 	'admin/model/order_work.php',
 	'admin/view/javascript/work.js',
 	'admin/view/javascript/workspace.js',
+	'admin/view/stylesheet/workspace.css',
+	'admin/view/template/event/workspace.twig',
 	'admin/language/en-gb/event/work.php',
 	'admin/language/ru-ru/event/work.php',
 	'admin/controller/other/admin.php',
@@ -231,7 +233,7 @@ function verifyKit(string $packageRoot): array {
 	return array_keys($lock['files']);
 }
 
-/** Пакет не читает и не подключает файлы темы и других расширений. */
+/** Allow only the explicitly optional Server Info snapshot reader. */
 function assertSelfContained(string $stagingDir): void {
 	$iterator = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($stagingDir, FilesystemIterator::SKIP_DOTS));
 
@@ -241,9 +243,13 @@ function assertSelfContained(string $stagingDir): void {
 		}
 
 		$content = (string)file_get_contents($item->getPathname());
+		$relative = str_replace('\\', '/', substr($item->getPathname(), strlen($stagingDir) + 1));
+		if ($relative === 'system/library/server_info.php') {
+			$content = str_replace("DIR_EXTENSION . 'ocn_server_info/system/library/monitor.php'", '', $content);
+		}
 
 		if (preg_match('~ocn_theme_ai_simple|DIR_EXTENSION\s*\.\s*[\'"](?!ocn_admin/|ocmod[\'"])[a-z]~', $content, $match)) {
-			fwrite(STDERR, 'Ссылка на чужой пакет: ' . $match[0] . ' в ' . substr($item->getPathname(), strlen($stagingDir) + 1) . PHP_EOL);
+			fwrite(STDERR, 'Ссылка на чужой пакет: ' . $match[0] . ' в ' . $relative . PHP_EOL);
 			exit(1);
 		}
 	}

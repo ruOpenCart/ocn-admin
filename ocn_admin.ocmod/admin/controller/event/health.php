@@ -1,6 +1,10 @@
 <?php
 namespace Opencart\Admin\Controller\Extension\OcnAdmin\Event;
 
+use OcnAdmin\ServerInfo;
+
+require_once dirname(__DIR__, 3) . '/system/library/server_info.php';
+
 class Health extends \Opencart\System\Engine\Controller {
 	private const ROUTE = 'extension/ocn_admin/event/health';
 
@@ -201,14 +205,22 @@ class Health extends \Opencart\System\Engine\Controller {
 			$version .= ' · Russian Edition ' . (str_starts_with(OCN_RE_VERSION, VERSION . '.') ? substr(OCN_RE_VERSION, strlen(VERSION) + 1) : OCN_RE_VERSION);
 		}
 		$database = $this->text('unknown');
+		$shared = ServerInfo::active($this->config);
+		$sharedAccess = $shared && $this->user->hasPermission('access', ServerInfo::ROUTE);
+		$snapshot = $sharedAccess ? ServerInfo::snapshot($this->db) : null;
+		$php = $snapshot['php'] ?? null;
+		if ($shared) {
+			$database = $snapshot['database']['version'] ?? $database;
+		}
 		$cron = $this->text('unknown');
 		$late = true;
 		// The core updates date_modified before calling a job. It does not record success.
 		try {
-			$row = $this->db->query("SELECT VERSION() AS db_version, COUNT(*) AS active_jobs, MAX(date_modified) AS last_update,
+			$databaseField = $shared ? '' : 'VERSION() AS db_version, ';
+			$row = $this->db->query("SELECT " . $databaseField . "COUNT(*) AS active_jobs, MAX(date_modified) AS last_update,
 				SUM(CASE WHEN cycle = 'day' AND date_modified < DATE_SUB(NOW(), INTERVAL 2 DAY) THEN 1 ELSE 0 END) AS late_daily
 				FROM `" . DB_PREFIX . "cron` WHERE status = 1")->row;
-			$raw = $row['db_version'];
+			$raw = $row['db_version'] ?? '';
 			if (preg_match('/^(?:5\.5\.5-)?(\d+\.\d+(?:\.\d+)?)/', $raw, $number)) {
 				$database = (stripos($raw, 'mariadb') !== false ? 'MariaDB ' : 'MySQL ') . $number[1];
 			}
@@ -239,8 +251,8 @@ class Health extends \Opencart\System\Engine\Controller {
 		$add('checks', $this->text('connection'), $https ? 'HTTPS' : 'HTTP', !$https);
 		$install = is_dir(DIR_OPENCART . 'install/');
 		$add('checks', 'install/', $this->text($install ? 'remove' : 'absent'), $install);
-		$display = !in_array(strtolower((string)ini_get('display_errors')), ['', 'off', '0', 'false', 'no'], true);
-		$add('checks', 'display_errors', $this->text($display ? 'on' : 'off'), $display);
+		$display = $shared ? ($php['display_errors'] ?? null) : !in_array(strtolower((string)ini_get('display_errors')), ['', 'off', '0', 'false', 'no'], true);
+		$add('checks', 'display_errors', $this->text($display === null ? 'unknown' : ($display ? 'on' : 'off')), $display === true);
 		$errors = (bool)$this->config->get('config_error_display');
 		$add('checks', $this->text('errors'), $this->text($errors ? 'on' : 'off'), $errors);
 
@@ -265,14 +277,18 @@ class Health extends \Opencart\System\Engine\Controller {
 		if (defined('OCN_RE_VERSION')) {
 			$add('server', 'Russian Edition', OCN_RE_VERSION);
 		}
-		$add('server', 'PHP', PHP_VERSION, PHP_VERSION_ID < 80100);
+		$phpVersion = $shared ? ($php['version'] ?? $this->text('unknown')) : PHP_VERSION;
+		$add('server', 'PHP', $phpVersion, !$shared && PHP_VERSION_ID < 80100);
 		$add('server', $this->text('database'), $database);
 		foreach (['memory_limit', 'upload_max_filesize', 'post_max_size', 'max_input_vars', 'max_execution_time'] as $key) {
-			$add('server', $key, (string)ini_get($key));
+			$value = $shared ? ($php[$key] ?? null) : ini_get($key);
+			$add('server', $key, $value === null ? $this->text('unknown') : (string)$value);
 		}
 		$modules = ['curl', 'gd', 'openssl', 'zlib', 'zip', 'iconv', 'mbstring', 'dom'];
-		$missing = array_diff($modules, get_loaded_extensions());
-		$add('server', $this->text('modules'), $missing ? $this->text('missing') . ' ' . implode(', ', $missing) : implode(', ', $modules), (bool)$missing);
+		$loaded = $shared ? array_keys(array_filter($php['extensions'] ?? [])) : get_loaded_extensions();
+		$missing = array_diff($modules, $loaded);
+		$unknown = $shared && $php === null;
+		$add('server', $this->text('modules'), $unknown ? $this->text('unknown') : ($missing ? $this->text('missing') . ' ' . implode(', ', $missing) : implode(', ', $modules)), !$unknown && (bool)$missing);
 
 		$consents = [];
 		if ($this->user->hasPermission('access', 'catalog/information')) {
@@ -289,6 +305,9 @@ class Health extends \Opencart\System\Engine\Controller {
 		}
 
 		$links = [];
+		if ($sharedAccess) {
+			$links['OCN Server Info'] = $this->url->link(ServerInfo::ROUTE, ['user_token' => $this->session->data['user_token']], true);
+		}
 		foreach (['settings' => 'setting/setting', 'tasks' => 'marketplace/cron', 'logs' => 'tool/log'] as $key => $target) {
 			if ($this->user->hasPermission('access', $target)) {
 				$links[$this->text($key)] = $this->url->link($target, ['user_token' => $this->session->data['user_token']], true);
@@ -299,7 +318,7 @@ class Health extends \Opencart\System\Engine\Controller {
 			'summary' => $warnings ? sprintf($this->text('warnings'), $warnings) : $this->text('ok'),
 			'warnings' => $warnings,
 			'version' => $version,
-			'php' => PHP_VERSION,
+			'php' => $phpVersion,
 			'database' => $database,
 			'groups' => $groups,
 			'consents' => $consents,

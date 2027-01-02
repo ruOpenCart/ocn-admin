@@ -36,13 +36,25 @@ final class Work extends \Opencart\System\Engine\Controller {
 		return $this->language->all('work');
 	}
 
+	private function workspacePages(): array {
+		// OpenCart's startup/permission exempts the dashboard from its route ACL.
+		return array_values(array_filter(self::PAGES, fn(string $page): bool =>
+			$page === 'common/dashboard' || $this->user->hasPermission('access', explode('.', $page)[0])
+		));
+	}
+
 	public function header(string &$route, array &$data, string &$output): void {
-		if (empty($data['logged']) || !$this->active(self::ROUTE) || !$this->config->get('other_admin_tools')) return;
-		$allowed = array_values(array_filter(self::PAGES, fn(string $page): bool => $this->user->hasPermission('access', explode('.', $page)[0])));
+		if (empty($data['logged']) || !$this->active(self::ROUTE) || !$this->config->get('other_admin_tools')
+			|| str_contains($output, 'data-ocn-workspace-quick')) return;
+		$labels = $this->translations();
 		$asset = $this->asset('workspace', [
-			'labels'=>$this->translations(), 'pages'=>$allowed, 'user'=>(int)$this->user->getId()
+			'labels'=>$labels, 'pages'=>$this->workspacePages(), 'user'=>(int)$this->user->getId()
 		]);
-		$output = str_replace('</head>', $asset . '</head>', $output);
+		$style = 'admin/view/stylesheet/workspace.css';
+		$asset = '<link rel="stylesheet" href="../extension/ocn_admin/' . $style . '?v=' . filemtime(DIR_EXTENSION . 'ocn_admin/' . $style) . '">' . $asset;
+		$nav = '<ul class="nav navbar-nav">';
+		$quick = $this->load->view('extension/ocn_admin/event/workspace', ['label'=>$labels['workspace_quick']]);
+		$output = str_replace(['</head>', $nav], [$asset . '</head>', $nav . $quick], $output);
 	}
 
 	public function dashboard(string &$route, array &$data): void {
@@ -78,7 +90,15 @@ final class Work extends \Opencart\System\Engine\Controller {
 			}
 		}
 		$options['url'] = html_entity_decode($this->url->link(self::ROUTE . '.work', 'user_token=' . $this->session->data['user_token']), ENT_QUOTES, 'UTF-8');
-		$output = str_replace('</head>', $this->asset('work', $options) . '</head>', $output);
+		$kit = 'extension/ocn_admin/kit/';
+		$dialog = $this->load->view($kit . 'ui_dialog', [
+			'id'=>'ocn-work', 'size'=>$kind === 'order' ? 'mobile' : '',
+			'close_label'=>$options['labels']['close'],
+			'body'=>'<div data-ocn-work-body></div>',
+			'actions'=>'<div class="ocn-ui-actions" data-ocn-work-actions></div>'
+		]);
+		$output = str_replace('</head>', $this->load->view($kit . 'ui_assets') . $this->asset('work', $options) . '</head>', $output);
+		$output = str_replace('</body>', $dialog . '</body>', $output);
 	}
 
 	private function json(array $data): void {

@@ -29,21 +29,14 @@
         return field;
     }
 
-    const bar = element('div', '', 'd-flex flex-wrap my-2 gap-2');
+    const bar = element('div', '', 'ocn-ui-actions my-2');
     header.append(bar);
-    const dialog = element('dialog', '', 'bg-body text-body border rounded p-3');
-    dialog.style.cssText = 'width:min(46rem,96vw);max-height:90vh';
-    const title = element('h2', '', 'h5');
-    title.id = 'ocn-work-title';
-    dialog.setAttribute('aria-labelledby', title.id);
-    const body = element('div');
-    const controls = element('div', '', 'd-flex flex-wrap gap-2 my-2');
-    const message = element('div', '', 'alert alert-warning py-2 my-2');
-    message.setAttribute('role', 'status');
-    message.hidden = true;
-    const close = button(t.close, () => dialog.close(), 'btn btn-sm btn-outline-secondary');
-    dialog.append(title, body, controls, message, close);
-    document.body.append(dialog);
+    const dialog = document.getElementById('ocn-work');
+    const title = dialog.querySelector('h2');
+    const body = dialog.querySelector('[data-ocn-work-body]');
+    const controls = dialog.querySelector('[data-ocn-work-actions]');
+    const message = dialog.querySelector('[data-ocn-error]');
+    message.tabIndex = -1;
 
     const tell = text => {
         message.textContent = text;
@@ -51,28 +44,56 @@
     };
     let busy = false;
     function run(handler) {
-        return async () => {
+        return async event => {
             if (busy) return;
             busy = true;
             tell('');
             dialog.setAttribute('aria-busy', 'true');
-            try { await handler(); }
-            catch (error) { tell(error.message || t.error_invalid); }
+            try { await handler(event); }
+            catch (error) {
+                tell(error.message || t.error_invalid);
+                message.focus();
+            }
             finally {
                 busy = false;
                 dialog.removeAttribute('aria-busy');
             }
         };
     }
-    dialog.addEventListener('cancel', event => { if (busy) event.preventDefault(); });
-    close.addEventListener('click', event => { if (busy) event.preventDefault(); }, true);
-    close.onclick = () => { if (!busy) dialog.close(); };
+    let hasDraft = null;
+    let discardPrompt = null;
+    dialog.addEventListener('ocn:dismiss', event => {
+        if (busy) {
+            event.preventDefault();
+            return;
+        }
+        if (!hasDraft?.()) return;
+        event.preventDefault();
+        if (!discardPrompt) {
+            discardPrompt = element('div', '', 'ocn-ui-actions');
+            const keep = button(t.keep_editing, () => {
+                discardPrompt.remove();
+                discardPrompt = null;
+                body.querySelector('input, select')?.focus();
+            });
+            discardPrompt.append(element('span', t.unsaved), keep,
+                button(t.discard, () => dialog.close('cancel'), 'btn btn-outline-danger'));
+            controls.before(discardPrompt);
+        }
+        discardPrompt.querySelector('button').focus();
+    });
+    dialog.addEventListener('close', () => {
+        discardPrompt?.remove();
+        discardPrompt = null;
+        hasDraft = null;
+    });
     function start(label, handler) {
-        return run(async () => {
+        return run(async event => {
             title.textContent = label;
             body.replaceChildren();
             controls.replaceChildren();
-            if (!dialog.open) dialog.showModal();
+            if (!dialog.open) document[Symbol.for('ocn.kit.ui.1')].show(dialog, event?.currentTarget);
+            else title.focus();
             await handler();
         });
     }
@@ -367,7 +388,7 @@
 
     function orderRecord(id) {
         return start(t.quick_order + ' #' + id, async () => {
-            function fill(data) {
+            function fill(data, draft = {}) {
                 body.replaceChildren();
                 controls.replaceChildren();
                 const printable = element('section');
@@ -402,20 +423,29 @@
                         element('p', t.manager + ' · ' + (data.users[data.metadata.manager] ?? (data.metadata.manager || '—'))));
                     return;
                 }
-                const note = input(body, t.note, '');
+                const note = input(body, t.note, draft.note ?? '');
                 note.maxLength = 2000;
-                body.append(button(t.add_note, run(async () => fill(await call('note', {id, note:note.value})))));
-                const tags = input(body, t.tags, data.metadata.tags);
+                const tags = input(body, t.tags, draft.tags ?? data.metadata.tags);
                 tags.maxLength = 255;
                 const users = [['0', t.choose], ...Object.entries(data.users)];
                 if (data.metadata.manager && !data.users[data.metadata.manager]) users.push([data.metadata.manager, '#' + data.metadata.manager]);
-                const manager = input(body, t.manager, String(data.metadata.manager), users);
-                const priority = input(body, t.priority, data.metadata.priority,
+                const manager = input(body, t.manager, String(draft.manager ?? data.metadata.manager), users);
+                const priority = input(body, t.priority, draft.priority ?? data.metadata.priority,
                     ['low','normal','high','urgent'].map(value => [value, t['priority_' + value]]));
                 priority.id = 'ocn-order-priority';
-                controls.append(button(t.save, run(async () => fill(await call('metadata', {
-                    id, revision:data.revision, manager:Number(manager.value), tags:tags.value, priority:priority.value
-                })))));
+                hasDraft = () => note.value !== '' || tags.value !== data.metadata.tags
+                    || Number(manager.value) !== Number(data.metadata.manager) || priority.value !== data.metadata.priority;
+                note.closest('label').after(button(t.add_note, run(async () => {
+                    const metadata = {tags:tags.value, manager:manager.value, priority:priority.value};
+                    fill(await call('note', {id, note:note.value}), metadata);
+                    title.focus();
+                })));
+                controls.append(button(t.save, run(async () => {
+                    fill(await call('metadata', {
+                        id, revision:data.revision, manager:Number(manager.value), tags:tags.value, priority:priority.value
+                    }), {note:note.value});
+                    title.focus();
+                }), 'btn btn-primary'));
             }
             fill(await call('record', {id}));
         });
@@ -505,7 +535,13 @@
             const edit = kind === 'product' ? editProduct : (kind === 'order' ? orderRecord : editCategory);
             const node = button(kind === 'order' ? t.quick_order : (kind === 'category' ? t.sort_order : t.edit), edit(id));
             node.dataset.ocnEdit = '';
-            cell.append(' ', node);
+            node.setAttribute('aria-haspopup', 'dialog');
+            if (kind === 'order') {
+                const actions = element('div', '', 'ocn-ui-actions');
+                node.classList.remove('btn-sm');
+                actions.append(...cell.children, node);
+                cell.append(actions);
+            } else cell.append(' ', node);
         }
     }
     rows();

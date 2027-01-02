@@ -7,13 +7,15 @@
   const tabs = [...form.querySelectorAll('[data-tab]')]
 
   const mode = form.elements.menu_mode
+  const status = form.elements.namedItem('input-status')
   const menuOptions = form.querySelector('#ocn-admin-menu-options')
   mode?.addEventListener('change', () => { menuOptions.hidden = mode.value !== 'compact' })
-  const menuChanged = () => [...form.querySelectorAll('#ocn-admin-menu input, #input-status')].some(input => input.checked !== input.defaultChecked)
+  const menuChanged = () => (status && status.checked !== status.defaultChecked)
+    || [...form.querySelectorAll('#ocn-admin-menu input[type="checkbox"]')].some(input => input.checked !== input.defaultChecked)
     || (mode && !mode.selectedOptions[0].defaultSelected)
 
   const modal = document.getElementById('ocn-xml')
-  modal?.addEventListener('shown.bs.modal', () => {
+  modal?.addEventListener('ocn:opening', () => {
     const source = modal.querySelector('select')
     const file = modal.querySelector('input[type=file]')
     const field = modal.querySelector('textarea')
@@ -24,7 +26,8 @@
     const apply = modal.querySelector('[data-apply]')
     const rollback = modal.querySelector('[data-rollback]')
     const edit = modal.querySelector('[data-edit]')
-    const body = modal.querySelector('.modal-body')
+    const body = modal.querySelector('.ocn-ui-body')
+    const options = modal.querySelector('[data-xml-options]').dataset
     let ticket = ''
     let busy = false
     const template = '<?xml version="1.0" encoding="utf-8"?>\n<modification>\n  <name></name>\n  <code></code>\n  <version>1.0.0</version>\n  <author></author>\n  <file path="">\n    <operation>\n      <search><![CDATA[]]></search>\n      <add position="after"><![CDATA[]]></add>\n    </operation>\n  </file>\n</modification>\n'
@@ -44,7 +47,7 @@
       source.disabled = file.disabled = field.readOnly = active
       editor?.setOption('readOnly', active)
       for (const button of modal.querySelectorAll('button')) button.disabled = active
-      if (apply) apply.disabled = active || !ticket || !modal.dataset.applyUrl
+      if (apply) apply.disabled = active || !ticket || !options.applyUrl
     }
 
     function invalidate() {
@@ -70,10 +73,12 @@
     editor?.on('change', invalidate)
     field.addEventListener('input', invalidate)
     edit?.addEventListener('click', back)
-    modal.addEventListener('hide.bs.modal', event => {
+    modal.addEventListener('ocn:dismiss', event => {
       if (busy) event.preventDefault()
     })
-    modal.addEventListener('shown.bs.modal', () => editor?.refresh())
+    const refreshEditor = () => requestAnimationFrame(() => editor?.refresh())
+    refreshEditor()
+    modal.addEventListener('ocn:opening', refreshEditor)
     window.addEventListener('beforeunload', event => {
       if (value() !== original) {
         event.preventDefault()
@@ -82,7 +87,7 @@
     })
 
     async function load(read, selected) {
-      if (value() !== original && !window.confirm(modal.dataset.discard)) {
+      if (value() !== original && !window.confirm(options.discard)) {
         source.value = previous
         return
       }
@@ -102,7 +107,7 @@
         report('')
       } catch {
         source.value = previous
-        report(modal.dataset.failure)
+        report(options.failure)
       } finally {
         lock(false)
       }
@@ -110,7 +115,7 @@
 
     source.addEventListener('change', () => load(async () => {
       if (!source.value) return template
-      const url = new URL(modal.dataset.url, document.baseURI)
+      const url = new URL(options.url, document.baseURI)
       url.searchParams.set('modification_id', source.value)
       const response = await fetch(url, {cache: 'no-store'})
       if (!response.ok) throw new Error()
@@ -121,25 +126,25 @@
       const input = file.files[0]
       file.value = ''
       if (!input) return
-      if (input.size > 2097152) return report(modal.dataset.failure)
+      if (input.size > 2097152) return report(options.failure)
       load(async () => new TextDecoder('utf-8', {fatal: true}).decode(await input.arrayBuffer()), '')
     })
 
     function validate() {
       const xml = value()
-      if (/<!DOCTYPE|<!ENTITY/i.test(xml)) return report(modal.dataset.invalid)
+      if (/<!DOCTYPE|<!ENTITY/i.test(xml)) return report(options.invalid)
       const doc = new DOMParser().parseFromString(xml, 'application/xml')
       const root = doc.documentElement
       const code = root.querySelector(':scope > code')?.textContent.trim()
       const files = [...root.querySelectorAll(':scope > file')]
       if (doc.querySelector('parsererror') || root.tagName !== 'modification' || !code ||
           !root.querySelector(':scope > name')?.textContent.trim() || !files.length ||
-          files.some(f => !f.getAttribute('path')?.trim() || !f.querySelector(':scope > operation'))) return report(modal.dataset.invalid)
+          files.some(f => !f.getAttribute('path')?.trim() || !f.querySelector(':scope > operation'))) return report(options.invalid)
       const operations = root.querySelectorAll('file > operation')
       for (const op of operations) {
-        if (!op.querySelector(':scope > search')?.textContent || !op.querySelector(':scope > add')) return report(modal.dataset.invalid)
+        if (!op.querySelector(':scope > search')?.textContent || !op.querySelector(':scope > add')) return report(options.invalid)
       }
-      report(modal.dataset.valid + operations.length, true)
+      report(options.valid + operations.length, true)
       return code
     }
 
@@ -174,13 +179,13 @@
         for (const side of ['before', 'after']) {
           const panel = document.createElement('div')
           panel.className = 'ocn-xml-' + side
-          panel.append(element('strong', modal.dataset[side]), element('pre', change[side]))
+          panel.append(element('strong', options[side]), element('pre', change[side]))
           group.append(panel)
         }
         diff.append(group)
       }
       ticket = typeof data.ticket === 'string' ? data.ticket : ''
-      warning.textContent = data.warning || (ticket ? '' : modal.dataset.blocked)
+      warning.textContent = data.warning || (ticket ? '' : options.blocked)
       warning.hidden = !warning.textContent
       draft.hidden = preview.hidden = true
       if (rollback) rollback.hidden = true
@@ -192,7 +197,7 @@
 
     async function request(action) {
       if (busy) return
-      const labels = modal.dataset
+      const labels = options
       const url = labels[action + 'Url']
       if (!url) return
       if (action === 'preview') {
@@ -284,6 +289,10 @@
   }
 
   if (location.hash === '#ocn-admin-menu') select(form.querySelector('[data-tab="menu"]'))
+  if (location.hash === '#ocn-admin-workspace') {
+    const workspace = form.querySelector('[data-tab="workspace"]')
+    if (workspace) select(workspace)
+  }
 
   form.addEventListener('submit', async event => {
     event.preventDefault()
@@ -297,7 +306,7 @@
         const errors = data.error || {}
         throw new Error((typeof errors === 'string' ? errors : Object.values(errors).join(' ')) || form.dataset.failure)
       }
-      if (event.submitter?.hasAttribute('data-close')) return location.assign(root.querySelector('[data-back]').href)
+      if (event.submitter?.value === 'save_close') return location.assign(root.querySelector('[data-back]').href)
       if (menuChanged()) {
         const hash = form.querySelector('[data-tab="menu"]').getAttribute('aria-selected') === 'true' ? '#ocn-admin-menu' : ''
         history.replaceState(null, '', location.pathname + location.search + hash)

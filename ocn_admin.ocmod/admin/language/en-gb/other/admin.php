@@ -1,4 +1,7 @@
 <?php
+$_['tab_workspace'] = 'Workspace';
+$_['help_workspace'] = 'These preferences are personal to this browser and are saved immediately.';
+$_['entry_workspace_keys'] = 'Enable keyboard shortcuts (Alt+Shift+W favorites, S search, D dashboard)';
 $_['entry_health'] = 'System health';
 $_['help_health'] = 'Dashboard summary and recommendations for administrators who can edit store settings.';
 $_['entry_lists'] = 'Enhanced product and order lists';

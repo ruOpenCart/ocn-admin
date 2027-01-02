@@ -1,12 +1,47 @@
 #ocn-admin-editor {
+  --ocn-admin-accent: #084caa;
+  --ocn-admin-on-accent: #fff;
   padding-bottom: 2rem;
   overflow-wrap: anywhere;
 }
+[data-bs-theme="dark"] #ocn-admin-editor {
+  --ocn-admin-accent: #a9d1ff;
+  --ocn-admin-on-accent: #10253d;
+}
 #ocn-admin-editor [hidden] { display: none !important; }
-#ocn-admin-editor .ocn-admin-actions {
-  position: sticky; top: 0; z-index: 10; display: flex; gap: .625rem; align-items: center;
-  flex-wrap: wrap; justify-content: end; padding: .875rem .625rem; margin-bottom: 1rem;
+#ocn-admin-editor > .ocn-ui-actions {
+  position: sticky; top: 0; z-index: 10; padding: .875rem .625rem; margin-bottom: 1rem;
   background: var(--bs-body-bg, #fff); border-bottom: 1px solid var(--bs-border-color, #dce2eb);
+}
+#ocn-admin-editor > .ocn-ui-actions .btn-primary {
+  --bs-btn-color: var(--ocn-admin-on-accent);
+  --bs-btn-bg: var(--ocn-admin-accent);
+  --bs-btn-border-color: var(--ocn-admin-accent);
+}
+#ocn-admin-editor > .ocn-ui-actions .btn-outline-primary {
+  --bs-btn-color: var(--ocn-admin-accent);
+  --bs-btn-border-color: var(--ocn-admin-accent);
+}
+#ocn-admin-editor > .ocn-ui-actions :is(.btn-primary, .btn-outline-primary) {
+  --bs-btn-hover-color: var(--ocn-admin-on-accent);
+  --bs-btn-hover-bg: var(--ocn-admin-accent);
+  --bs-btn-hover-border-color: var(--ocn-admin-accent);
+  --bs-btn-active-color: var(--ocn-admin-on-accent);
+  --bs-btn-active-bg: var(--ocn-admin-accent);
+  --bs-btn-active-border-color: var(--ocn-admin-accent);
+}
+#ocn-admin-editor .ocn-admin-status {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+}
+#ocn-admin-editor .ocn-admin-status .form-check-input {
+  flex-shrink: 0;
+  margin-top: 0;
+}
+#ocn-admin-editor .ocn-admin-status label {
+  display: flex;
+  align-items: center;
 }
 #ocn-admin-editor .card { border-radius: .875rem; margin: 0; min-width: 0; }
 #ocn-admin-editor .ocn-admin-tabs {
@@ -16,11 +51,14 @@
 }
 #ocn-admin-editor .ocn-admin-tabs button {
   background: none; border: none; padding: .7rem 1.1rem; border-radius: .5rem;
-  color: var(--bs-link-color, #126ad3); font-weight: 600;
+  color: var(--ocn-admin-accent); font-weight: 600;
 }
 #ocn-admin-editor .ocn-admin-tabs button:hover { background: var(--bs-primary-bg-subtle, #e6f3fc); }
-#ocn-admin-editor .ocn-admin-tabs button[aria-selected="true"] { color: #fff; background: var(--bs-primary, #126ad3); }
-#ocn-admin-editor .ocn-admin-tabs button:focus-visible { outline: 2px solid var(--bs-primary, #126ad3); outline-offset: 2px; }
+#ocn-admin-editor .ocn-admin-tabs button[aria-selected="true"] { color: var(--ocn-admin-on-accent); background: var(--ocn-admin-accent); }
+#ocn-admin-editor :is(.ocn-admin-tabs button, .ocn-admin-status input, .ocn-ui-actions .btn):focus-visible {
+  outline: 2px solid var(--ocn-admin-accent);
+  outline-offset: 2px;
+}
 #ocn-admin-editor [role="tabpanel"] { padding: clamp(1rem, 1.6vw, 1.75rem); min-width: 0; }
 #ocn-admin-editor [data-message] { margin: 1rem 1rem 0; }
 #ocn-admin-editor .btn i { margin-right: .25rem; }
@@ -28,7 +66,7 @@
 #ocn-xml select { max-width: 100%; min-width: 0; }
 #ocn-xml label:focus-within { outline: 2px solid var(--bs-primary); }
 #ocn-xml [hidden] { display: none !important; }
-#ocn-xml .modal-body, #ocn-xml .modal-footer { overflow-wrap: anywhere; }
+#ocn-xml .ocn-ui-body, #ocn-xml > footer { overflow-wrap: anywhere; }
 #ocn-xml .ocn-xml-tools { display: flex; flex-wrap: wrap; gap: .5rem; }
 #ocn-xml .ocn-xml-tools select { flex: 1 1 16rem; }
 #ocn-xml [data-rollback] { white-space: normal; max-width: 100%; }
@@ -64,12 +102,19 @@
   }
   #ocn-xml .ocn-xml-change h4 { font-size: .875rem; }
   #ocn-xml .ocn-xml-tools select { flex-basis: 100%; }
-  #ocn-xml .ocn-xml-tools > .btn, #ocn-xml .modal-footer .btn { flex: 1 1 auto; min-height: 44px; }
+  #ocn-xml .ocn-xml-tools > .btn, #ocn-xml > footer .btn { flex: 1 1 auto; min-height: 44px; }
   #ocn-xml .ocn-xml-tools label { display: inline-flex; align-items: center; justify-content: center; }
   #ocn-xml .ocn-xml-change { grid-template-columns: minmax(0, 1fr); }
-  #ocn-xml .modal-footer { padding: .5rem; }
+  #ocn-xml > footer { padding: .5rem; }
   #ocn-xml [role=status] { flex-basis: 100%; max-height: 20vh; overflow-y: auto; }
 }
 @media (max-width: 680px) {
-  #ocn-admin-editor .ocn-admin-tabs button { flex: 1 1 40%; padding-inline: .25rem; min-height: 44px; }
+  #ocn-admin-editor .ocn-admin-tabs button { flex: 1 1 40%; padding-inline: .25rem; }
+  #ocn-admin-editor > .ocn-ui-actions .ocn-ui-leading { flex-basis: 100%; }
+}
+@media (pointer: coarse), (max-width: 680px) {
+  #ocn-admin-editor :is(.ocn-admin-tabs button, .ocn-ui-actions .btn, .ocn-admin-status label) {
+    min-width: 44px;
+    min-height: 44px;
+  }
 }

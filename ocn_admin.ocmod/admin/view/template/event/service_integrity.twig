@@ -8,7 +8,7 @@
   </div>
   <p class="text-body-secondary">{{ service_scan_help }}</p>
   <div class="d-flex gap-3 flex-wrap border rounded bg-body-tertiary p-3 mb-3">
-    <span class="me-auto">{{ service_free }} <strong>{{ disk_free }}</strong></span>
+    <span class="me-auto">{{ service_free }} <strong>{{ disk_free }}</strong>{% if server_info_url %} · <a href="{{ server_info_url }}">OCN Server Info</a>{% endif %}</span>
     <span>{{ service_writable }}</span>
     {% for name, ok in directories %}
       <span class="{{ ok ? 'text-success' : 'text-danger' }}"><i class="fa-solid fa-{{ ok ? 'check' : 'xmark' }}" aria-label="{{ ok ? service_yes_write : service_no_write }}"></i> {{ name }}</span>

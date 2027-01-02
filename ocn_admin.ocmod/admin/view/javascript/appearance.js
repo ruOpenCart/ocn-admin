@@ -1,8 +1,8 @@
 (() => {
   const key = 'ocn.admin.appearance:' + new URL('.', document.baseURI).pathname
   const preference = window.matchMedia('(prefers-color-scheme: dark)')
-  const valid = value => ['light', 'dark'].includes(value) ? value : 'system'
-  let mode = 'system'
+  const valid = value => ['light', 'dark', 'system'].includes(value) ? value : 'dark'
+  let mode = 'dark'
   let menu
 
   try {

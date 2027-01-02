@@ -2,6 +2,9 @@
 namespace Opencart\Admin\Controller\Extension\OcnAdmin\Event;
 
 use Opencart\System\Library\ReScheduler;
+use OcnAdmin\ServerInfo;
+
+require_once dirname(__DIR__, 3) . '/system/library/server_info.php';
 
 class Service extends \Opencart\System\Engine\Controller {
 	private const ROUTE = 'extension/ocn_admin/other/admin';
@@ -92,7 +95,21 @@ class Service extends \Opencart\System\Engine\Controller {
 				foreach (['cache' => DIR_CACHE, 'logs' => DIR_LOGS, 'image' => DIR_IMAGE, 'download' => DIR_DOWNLOAD] as $label => $path) {
 					$data['directories'][$label] = is_dir($path) && is_writable($path);
 				}
-				$free = @disk_free_space(DIR_STORAGE);
+				$free = false;
+				if (ServerInfo::active($this->config)) {
+					if ($this->user->hasPermission('access', ServerInfo::ROUTE)) {
+						$data['server_info_url'] = $this->url->link(ServerInfo::ROUTE, ['user_token' => $token]);
+						$snapshot = ServerInfo::snapshot($this->db);
+						foreach ($snapshot['disk'] ?? [] as $volume) {
+							if (in_array('storage', $volume['roots'], true)) {
+								$free = $volume['free'] ?? false;
+								break;
+							}
+						}
+					}
+				} else {
+					$free = @disk_free_space(DIR_STORAGE);
+				}
 				$data['disk_free'] = $free === false ? '—' : number_format($free / 1073741824, 2, '.', ' ') . ' GiB';
 				if ($preview) {
 					require_once DIR_EXTENSION . 'ocn_admin/system/library/integrity.php';
@@ -168,9 +185,15 @@ class Service extends \Opencart\System\Engine\Controller {
 			$this->log->write('OCN Admin service ' . $tab . ' ' . get_class($e) . ' ' . basename($e->getFile()) . ' ' . $e->getLine());
 			$data['notice'] = ['danger', $this->language->get('service_error')];
 		}
+		$data['ocn_notice'] = (require DIR_EXTENSION . 'ocn_admin/system/library/kit/notice.php')(
+			(string)$this->config->get('config_language_admin'), $this->registry, self::ROUTE
+		);
 		$data['header'] = $this->load->controller('common/header');
+		$data['header'] = str_replace('</head>', $this->load->view('extension/ocn_admin/kit/ui_assets') . '</head>', $data['header']);
 		$data['column_left'] = $this->load->controller('common/column_left');
 		$data['footer'] = $this->load->controller('common/footer');
+		$data['service_back'] = $this->url->link('common/dashboard', 'user_token=' . $token, true);
+		$data['service_parents'] = [['href'=>$data['service_back'], 'text'=>$this->language->get('text_home')]];
 		$this->response->setOutput($this->load->view('extension/ocn_admin/event/service', $data));
 	}
 

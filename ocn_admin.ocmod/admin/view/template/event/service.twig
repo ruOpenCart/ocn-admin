@@ -1,7 +1,4 @@
-{{ header }}{{ column_left }}
-<div id="content">
-  <div class="page-header"><div class="container-fluid"><h1>{{ service_title }}</h1></div></div>
-  <div class="container-fluid" id="ocn-service">
+{% set panel %}
     {% if notice %}<div class="alert alert-{{ notice[0] }}" role="alert">{{ notice[1]|escape }}</div>{% endif %}
     <div class="card">
       <div class="card-header p-0">
@@ -16,8 +13,8 @@
       <div class="card-body">{{ body }}</div>
     </div>
     <p class="text-body-secondary small mt-3">{{ service_notice }}</p>
-  </div>
-</div>
+{% endset %}
+{% set dialogs %}
 <script>
 (() => {
   const root = document.getElementById('ocn-service')
@@ -37,4 +34,5 @@
   })
 })()
 </script>
-{{ footer }}
+{% endset %}
+{% include 'extension/ocn_admin/admin/view/template/kit/ui_page.twig' with {heading_title: service_title, panel: panel, dialogs: dialogs, content_id: 'ocn-service', parents: service_parents, back: service_back, text_back: button_back} %}
